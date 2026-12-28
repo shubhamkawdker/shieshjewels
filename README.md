@@ -3,13 +3,14 @@
 One company WhatsApp number shared by a sales team. The admin sees every chat,
 salespeople see only their own, and customers see only the company.
 
-Next.js 15, Prisma, MySQL/MariaDB. Starts in **test mode**, with simulated WhatsApp.
+Next.js 15, Prisma, Postgres (Supabase). Starts in **test mode**, with simulated WhatsApp.
 
 ## Run it
 
-1. In phpMyAdmin, create a database named `wa_team_inbox` (collation `utf8mb4_unicode_ci`)
-   and a user with full rights on it.
-2. Put that user and password in `DATABASE_URL` in `.env`.
+1. In your Supabase project's Database settings, get the pooler connection string
+   (transaction mode, port 6543) and the session-mode one (port 5432).
+2. Put them in `DATABASE_URL` and `DIRECT_URL` in `.env` (see `.env` for the other
+   required variables: `SESSION_SECRET`, `COOKIE_SECURE`, `SEED_PASSWORD`, `WHATSAPP_MODE`).
 3. Then:
 
 ```bash
@@ -30,14 +31,27 @@ Demo logins (password = `SEED_PASSWORD` in `.env`): `admin@demo.local`,
 4. Reply as Priya. The simulator shows "Your company"; the app shows "Priya".
 5. Log in as Rahul: Priya's chat is not visible.
 
-## Going live
+## Deploying to Cloudflare Workers
+
+The repo is wired up for Cloudflare Workers via the OpenNext adapter
+(`open-next.config.ts`, `wrangler.jsonc`) and Prisma's `pg` driver adapter
+(`src/lib/db.ts`), so it runs as a Worker instead of a Node server.
+
+Pushing to `main` triggers a build on Cloudflare (Workers Builds, connected to
+this GitHub repo). Build command: `npm run cf:build`. Deploy command:
+`npx wrangler deploy`. Set `DATABASE_URL`, `SESSION_SECRET`, `COOKIE_SECURE`
+and `WHATSAPP_MODE` as environment variables/secrets in the Worker's
+Settings > Variables and secrets.
+
+To build and deploy from the command line instead: `npm run cf:deploy`.
+
+## Going live (real WhatsApp)
 
 1. Use a **fresh database** (test-mode groups do not exist on WhatsApp).
 2. Set a strong `SEED_PASSWORD` before seeding, and `COOKIE_SECURE="true"`.
 3. Set `WHATSAPP_MODE="live"` and the `WHATSAPP_*` values in `.env`.
    `WHATSAPP_VERIFY_TOKEN` is any random string you choose.
-4. Run `npm run build && npm start`, then `ngrok http 3000`.
-5. In the Meta app, set the webhook to `https://<ngrok-address>/api/webhook` and subscribe to
+4. Set the Meta app's webhook to `https://<your-deployment-url>/api/webhook` and subscribe to
    `messages`, `group_lifecycle_update` and `group_participants_update`.
 
 ## Not yet verified against real WhatsApp
