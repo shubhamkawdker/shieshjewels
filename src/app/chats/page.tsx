@@ -12,6 +12,7 @@ export default function Chats() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const [search, setSearch] = useState("");
+  const [phone, setPhone] = useState("");
   const openRef = useRef<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   openRef.current = openId;
@@ -155,6 +156,24 @@ export default function Chats() {
                       </div>
                     )}
                     {g.inviteLink?.includes("/TEST") && <span><span className="badge warn">Test link · will not open in WhatsApp</span></span>}
+                    <form
+                      className="row"
+                      style={{ flexWrap: "nowrap" }}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!phone.trim()) return;
+                        run(() => call(`/api/conversations/${chat.id}/groups/${g.id}/participants`, { phone })).then(() => setPhone(""));
+                      }}
+                    >
+                      <input
+                        className="grow"
+                        type="tel"
+                        placeholder="Add by phone number (e.g. 9198XXXXXXX)"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                      <button type="submit" className="ghost small" disabled={busy || !phone.trim()}>Add</button>
+                    </form>
                   </div>
                 ))}
               </div>
