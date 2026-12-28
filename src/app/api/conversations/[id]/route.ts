@@ -1,5 +1,8 @@
+import type { LeadStatus } from "@prisma/client";
 import { api, HttpError, requireConversation, requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
+
+const LEAD_STATUSES: LeadStatus[] = ["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST"];
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -28,7 +31,15 @@ export const PATCH = (req: Request, { params }: Ctx) =>
   api(async () => {
     const user = await requireUser();
     const { id } = await requireConversation(user, (await params).id);
-    const { relayReplies } = await req.json();
-    if (typeof relayReplies !== "boolean") throw new HttpError(400, "relayReplies must be true or false");
-    await db.conversation.update({ where: { id }, data: { relayReplies } });
+    const { relayReplies, status } = await req.json();
+    const data: { relayReplies?: boolean; status?: LeadStatus } = {};
+    if (relayReplies !== undefined) {
+      if (typeof relayReplies !== "boolean") throw new HttpError(400, "relayReplies must be true or false");
+      data.relayReplies = relayReplies;
+    }
+    if (status !== undefined) {
+      if (!LEAD_STATUSES.includes(status)) throw new HttpError(400, `status must be one of ${LEAD_STATUSES.join(", ")}`);
+      data.status = status;
+    }
+    await db.conversation.update({ where: { id }, data });
   });

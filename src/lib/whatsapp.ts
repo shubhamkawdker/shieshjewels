@@ -93,3 +93,17 @@ export async function sendGroupText(waGroupId: string, text: string): Promise<st
   if (!id) throw new Error("WhatsApp did not return a message id");
   return id;
 }
+
+/** Sends a text message directly to a customer's phone number (a 1:1 chat, not a group). */
+export async function sendText(waId: string, text: string): Promise<string> {
+  if (!isLive()) return `wamid.TEST-${randomUUID()}`;
+  const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/messages`, {
+    messaging_product: "whatsapp",
+    to: waId,
+    type: "text",
+    text: { body: text },
+  });
+  const id = res.messages?.[0]?.id;
+  if (!id) throw new Error("WhatsApp did not return a message id");
+  return id;
+}

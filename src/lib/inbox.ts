@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { addParticipants, createGroup, deleteGroup, sendGroupText } from "./whatsapp";
+import { addParticipants, createGroup, deleteGroup, sendGroupText, sendText } from "./whatsapp";
 
 /** Participant limit is 8 and we assume the business number takes one of them. */
 export const CUSTOMERS_PER_GROUP = 7;
@@ -65,25 +65,68 @@ async function deliver(messageId: number, groups: { id: number; waGroupId: strin
   }
 }
 
+/** Spreads new inbound leads across sales reps by picking whoever currently owns the fewest conversations. */
+async function assignRep() {
+  const withCounts = { include: { _count: { select: { conversations: true } } } } as const;
+  const reps = await db.user.findMany({ where: { role: "SALES" }, ...withCounts });
+  const pool = reps.length ? reps : await db.user.findMany({ where: { role: "ADMIN" }, ...withCounts });
+  if (!pool.length) throw new Error("No user to assign this lead to");
+  return pool.reduce((least, u) => (u._count.conversations < least._count.conversations ? u : least));
+}
+
 export async function sendFromApp(conversationId: number, user: { id: number; name: string }, body: string) {
-  const groups = await db.waGroup.findMany({ where: { conversationId } });
+  const conversation = await db.conversation.findUniqueOrThrow({ where: { id: conversationId } });
   // The salesperson's name is stored here only. The text sent to WhatsApp is unchanged.
   const message = await db.message.create({
     data: { conversationId, direction: "OUT", senderUserId: user.id, senderName: user.name, body },
   });
   await db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+
+  if (conversation.customerWaId) {
+    try {
+      const waMessageId = await sendText(conversation.customerWaId, body);
+      await db.delivery.create({ data: { messageId: message.id, waMessageId, status: "sent" } });
+    } catch (e) {
+      await db.delivery.create({ data: { messageId: message.id, status: "failed", error: errorText(e) } });
+    }
+    return;
+  }
+
+  const groups = await db.waGroup.findMany({ where: { conversationId } });
   await deliver(message.id, groups, body);
 }
 
-async function receiveMessage(m: any, contacts: any[]) {
-  if (!m?.group_id || !m?.id) return; // one-to-one chats are outside this POC
-  const group = await db.waGroup.findUnique({ where: { waGroupId: m.group_id }, include: { conversation: true } });
-  if (!group) return;
+/** A direct 1:1 enquiry: find the lead for this customer, or auto-create one, then store the message. */
+async function receiveDirectMessage(waId: string, name: string, body: string, waMessageId: string) {
+  let conversation = await db.conversation.findUnique({ where: { customerWaId: waId } });
+  if (!conversation) {
+    const rep = await assignRep();
+    conversation = await db.conversation.create({
+      data: { title: name, customerCompany: "", ownerId: rep.id, customerWaId: waId },
+    });
+  }
+  try {
+    await db.message.create({
+      data: { conversationId: conversation.id, direction: "IN", senderName: name, senderWaId: waId, body, waMessageId },
+    });
+  } catch (e: any) {
+    if (e?.code === "P2002") return; // WhatsApp delivered the same webhook twice
+    throw e;
+  }
+  await db.conversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
+}
 
+async function receiveMessage(m: any, contacts: any[]) {
+  if (!m?.id) return;
   const waId: string = m.from ?? m.from_user_id ?? "unknown";
   const contact = contacts.find((c) => c.wa_id === m.from || c.user_id === m.from_user_id);
   const name: string = contact?.profile?.name || waId;
   const body: string = m.type === "text" ? m.text.body : `[${m.type}] ${m[m.type]?.caption ?? ""}`.trim();
+
+  if (!m.group_id) return receiveDirectMessage(waId, name, body, m.id);
+
+  const group = await db.waGroup.findUnique({ where: { waGroupId: m.group_id }, include: { conversation: true } });
+  if (!group) return;
 
   let message;
   try {

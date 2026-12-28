@@ -13,6 +13,7 @@ export default function Chats() {
   const [copied, setCopied] = useState("");
   const [search, setSearch] = useState("");
   const [phone, setPhone] = useState("");
+  const [draft, setDraft] = useState("");
   const openRef = useRef<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   openRef.current = openId;
@@ -88,7 +89,7 @@ export default function Chats() {
         <aside className="side">
           <div className="side-head stack">
             <div className="row">
-              <h2 className="grow">WhatsApp groups <span className="badge">{list.length}</span></h2>
+              <h2 className="grow">Leads <span className="badge">{list.length}</span></h2>
               <button className="small" disabled={busy} onClick={() => run(() => call("/api/conversations/sync", {}))}>
                 {busy ? "Syncing…" : "Sync from WhatsApp"}
               </button>
@@ -105,11 +106,14 @@ export default function Chats() {
                     <strong className="grow truncate">{c.title}</strong>
                     <span className="muted">{day(c.updatedAt)}</span>
                   </span>
-                  <span className="muted truncate" style={{ display: "block" }}>{c.customerCompany}</span>
+                  <span className="row" style={{ flexWrap: "nowrap" }}>
+                    <span className="muted truncate grow">{c.customerCompany}</span>
+                    <span className="badge">{c.status}</span>
+                  </span>
                 </span>
               </button>
             ))}
-            {!shown.length && <div className="empty">{list.length ? "No chat matches your search." : "No WhatsApp groups yet."}</div>}
+            {!shown.length && <div className="empty">{list.length ? "No chat matches your search." : "No leads yet."}</div>}
           </div>
         </aside>
 
@@ -118,8 +122,8 @@ export default function Chats() {
           {!chat && (
             <div className="empty">
               <span className="logo" style={{ width: 52, height: 52 }} aria-hidden>💬</span>
-              <h2 style={{ color: "var(--ink)" }}>{openId ? "Loading chat…" : "Select a group"}</h2>
-              <span>Browse the WhatsApp groups on the left.</span>
+              <h2 style={{ color: "var(--ink)" }}>{openId ? "Loading chat…" : "Select a lead"}</h2>
+              <span>Browse your leads on the left.</span>
             </div>
           )}
           {chat && (
@@ -130,6 +134,15 @@ export default function Chats() {
                   <h2 className="truncate">{chat.title}</h2>
                   <div className="muted truncate">{chat.customerCompany}</div>
                 </div>
+                <select
+                  value={chat.status}
+                  disabled={busy}
+                  onChange={(e) => run(() => call(`/api/conversations/${chat.id}`, { status: e.target.value }, "PATCH"))}
+                >
+                  {["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST"].map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
                 {chat.groups.length > 1 && (
                   <label className="row muted" title="Needs the customer's consent">
                     <input type="checkbox" checked={chat.relayReplies}
@@ -209,13 +222,35 @@ export default function Chats() {
                         </div>
                         {m.body}
                         <div className="stamp">{clock(m.createdAt)}</div>
-                        {failed.length > 0 && <div className="alert">Not sent to {failed.length} group(s): {failed[0].error}</div>}
+                        {failed.length > 0 && (
+                          <div className="alert">
+                            {chat.groups.length ? `Not sent to ${failed.length} group(s): ${failed[0].error}` : `Not sent: ${failed[0].error}`}
+                          </div>
+                        )}
                       </div>
                     </Fragment>
                   );
                 })}
                 <div ref={bottom} />
               </div>
+
+              <form
+                className="row composer"
+                style={{ flexWrap: "nowrap" }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!draft.trim()) return;
+                  run(() => call(`/api/conversations/${chat.id}/messages`, { body: draft })).then(() => setDraft(""));
+                }}
+              >
+                <input
+                  className="grow"
+                  placeholder="Reply to this lead…"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                <button type="submit" disabled={busy || !draft.trim()}>Send</button>
+              </form>
             </>
           )}
         </main>

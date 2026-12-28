@@ -1,15 +1,18 @@
-import { api, HttpError, requireUser } from "@/lib/access";
+import { api, HttpError, requireUser, visibleTo } from "@/lib/access";
 import { db } from "@/lib/db";
 import { addGroup, CUSTOMERS_PER_GROUP } from "@/lib/inbox";
 
-// Only groups that actually exist on WhatsApp are shown to the admin.
-const onWhatsApp = { groups: { some: { waGroupId: { not: null }, error: null } } };
+// Shown once a conversation is real: either it has a group that actually exists on
+// WhatsApp, or it's a direct 1:1 lead (which has no group at all).
+const isReal = {
+  OR: [{ groups: { some: { waGroupId: { not: null }, error: null } } }, { customerWaId: { not: null } }],
+};
 
 export const GET = () =>
   api(async () => {
     const user = await requireUser();
     const conversations = await db.conversation.findMany({
-      where: onWhatsApp,
+      where: { AND: [isReal, visibleTo(user)] },
       orderBy: { updatedAt: "desc" },
     });
     return { user, conversations };

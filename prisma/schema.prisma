@@ -18,6 +18,14 @@ enum Direction {
   OUT
 }
 
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  WON
+  LOST
+}
+
 model User {
   id            Int            @id @default(autoincrement())
   name          String
@@ -37,6 +45,9 @@ model Conversation {
   ownerId         Int
   owner           User      @relation(fields: [ownerId], references: [id])
   relayReplies    Boolean   @default(false)
+  // Set when this conversation is a direct 1:1 chat with a customer (as opposed to a WhatsApp group).
+  customerWaId    String?   @unique
+  status          LeadStatus @default(NEW)
   groups          WaGroup[]
   messages        Message[]
   createdAt       DateTime  @default(now())
@@ -87,12 +98,13 @@ model Message {
 }
 
 model Delivery {
-  id          Int     @id @default(autoincrement())
+  id          Int      @id @default(autoincrement())
   messageId   Int
-  message     Message @relation(fields: [messageId], references: [id])
-  groupId     Int
-  group       WaGroup @relation(fields: [groupId], references: [id])
-  waMessageId String? @unique
+  message     Message  @relation(fields: [messageId], references: [id])
+  // Null for a direct 1:1 send, which has no WhatsApp group to attribute it to.
+  groupId     Int?
+  group       WaGroup? @relation(fields: [groupId], references: [id])
+  waMessageId String?  @unique
   status      String
-  error       String? @db.Text
+  error       String?  @db.Text
 }
