@@ -12,5 +12,8 @@
     "COOKIE_SECURE": "true",
     "WHATSAPP_MODE": "live",
     "WHATSAPP_PHONE_NUMBER_ID": "1509841675552331"
+  },
+  "observability": {
+    "enabled": true
   }
 }
