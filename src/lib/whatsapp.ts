@@ -46,6 +46,17 @@ export async function createGroup(subject: string): Promise<CreatedGroup> {
   return { waGroupId, requestId: res.request_id, inviteLink };
 }
 
+/** Adds customers directly to a group by phone number, instead of waiting for them to tap the invite link. */
+export async function addParticipants(waGroupId: string, waIds: string[]): Promise<string[]> {
+  if (!waIds.length) return [];
+  if (!isLive()) return waIds;
+  await graph(`${waGroupId}/participants`, {
+    messaging_product: "whatsapp",
+    participants: waIds.map((wa_id) => ({ wa_id })),
+  });
+  return waIds;
+}
+
 export async function sendGroupText(waGroupId: string, text: string): Promise<string> {
   if (!isLive()) return `wamid.TEST-${randomUUID()}`;
   const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/messages`, {

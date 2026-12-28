@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { createGroup, sendGroupText } from "./whatsapp";
+import { addParticipants, createGroup, sendGroupText } from "./whatsapp";
 
 /** Participant limit is 8 and we assume the business number takes one of them. */
 export const CUSTOMERS_PER_GROUP = 7;
@@ -7,7 +7,8 @@ export const MAX_TEXT = 4096;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export async function addGroup(conversationId: number) {
+/** `phoneNumbers`, if given, are invited into this group directly instead of waiting for the invite link. */
+export async function addGroup(conversationId: number, phoneNumbers: string[] = []) {
   const conversation = await db.conversation.findUniqueOrThrow({
     where: { id: conversationId },
     include: { _count: { select: { groups: true } } },
@@ -17,7 +18,18 @@ export async function addGroup(conversationId: number) {
   const name = conversation.title.slice(0, 128 - suffix.length) + suffix;
   const group = await db.waGroup.create({ data: { conversationId, name } });
   try {
-    await db.waGroup.update({ where: { id: group.id }, data: await createGroup(name) });
+    const created = await createGroup(name);
+    await db.waGroup.update({ where: { id: group.id }, data: created });
+    if (created.waGroupId && phoneNumbers.length) {
+      const added = await addParticipants(created.waGroupId, phoneNumbers);
+      for (const waId of added) {
+        await db.participant.upsert({
+          where: { groupId_waId: { groupId: group.id, waId } },
+          update: {},
+          create: { groupId: group.id, waId },
+        });
+      }
+    }
   } catch (e) {
     await db.waGroup.update({ where: { id: group.id }, data: { error: errorText(e) } });
   }

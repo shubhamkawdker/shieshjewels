@@ -26,6 +26,14 @@ export const POST = (req: Request) =>
     if (!Number.isInteger(people) || people < 1 || people > 70) {
       throw new HttpError(400, "Number of customer people must be between 1 and 70");
     }
+    const rawPhoneNumbers: unknown[] = Array.isArray(input.phoneNumbers) ? input.phoneNumbers : [];
+    const phoneNumbers: string[] = [...new Set(rawPhoneNumbers.map((p) => String(p).trim()).filter(Boolean))];
+    if (!phoneNumbers.every((p) => /^\d{7,15}$/.test(p))) {
+      throw new HttpError(400, "Phone numbers must be digits only, e.g. 919800000001");
+    }
+    if (phoneNumbers.length > people) {
+      throw new HttpError(400, "You listed more phone numbers than the number of customer people");
+    }
     // Only an admin may create a chat on behalf of someone else.
     let ownerId = user.id;
     if (user.role === "ADMIN" && input.ownerId) {
@@ -34,6 +42,9 @@ export const POST = (req: Request) =>
       ownerId = owner.id;
     }
     const conversation = await db.conversation.create({ data: { title, customerCompany, ownerId } });
-    for (let i = 0; i < Math.ceil(people / CUSTOMERS_PER_GROUP); i++) await addGroup(conversation.id);
+    const groupCount = Math.ceil(people / CUSTOMERS_PER_GROUP);
+    for (let i = 0; i < groupCount; i++) {
+      await addGroup(conversation.id, phoneNumbers.slice(i * CUSTOMERS_PER_GROUP, (i + 1) * CUSTOMERS_PER_GROUP));
+    }
     return conversation;
   });

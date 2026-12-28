@@ -79,7 +79,9 @@ export default function Chats() {
     e.preventDefault();
     const form = e.currentTarget;
     run(async () => {
-      const created = await call("/api/conversations", Object.fromEntries(new FormData(form)));
+      const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
+      const phoneNumbers = (data.phoneNumbers || "").split(/[\s,]+/).map((p) => p.replace(/\D/g, "")).filter(Boolean);
+      const created = await call("/api/conversations", { ...data, phoneNumbers });
       form.reset();
       setCreating(false);
       open(created.id);
@@ -133,6 +135,10 @@ export default function Chats() {
               <label className="field">Group name<input name="title" maxLength={128} placeholder="e.g. Spring order" required /></label>
               <label className="field">Customer company<input name="customerCompany" maxLength={128} placeholder="e.g. Acme Ltd" required /></label>
               <label className="field">Number of customer people<input name="people" type="number" min={1} max={70} placeholder="7 per linked group" required /></label>
+              <label className="field">Customer phone numbers (optional)
+                <textarea name="phoneNumbers" rows={3} placeholder={"One per line or comma-separated, e.g.\n919800000001, 919800000002"} />
+              </label>
+              <span className="muted">Numbers you add here are invited straight into the group. Leave blank to invite everyone with the link instead.</span>
               {admin && (
                 <label className="field">Salesperson
                   <select name="ownerId">
