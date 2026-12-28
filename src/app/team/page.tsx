@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { call } from "@/lib/client";
+import { Avatar, Brand } from "../ui";
 
 export default function Team() {
   const [users, setUsers] = useState<any[]>([]);
@@ -22,18 +23,41 @@ export default function Team() {
   }
 
   return (
-    <div className="card stack">
-      <a href="/chats">← Back to chats</a>
-      <h2>Team</h2>
-      {users.map((u) => <div key={u.id}>{u.name} <span className="muted">{u.email} · {u.role === "ADMIN" ? "Admin" : "Salesperson"}</span></div>)}
-      <h3>Add a salesperson</h3>
-      <form className="stack" onSubmit={add}>
-        <input name="name" placeholder="Name" required />
-        <input name="email" type="email" placeholder="Email" required />
-        <input name="password" type="password" placeholder="Password (8+ characters)" minLength={8} required />
-        <button>Add</button>
-      </form>
-      {error && <span className="error">{error}</span>}
-    </div>
+    <>
+      <header className="topbar">
+        <Brand />
+        <span className="grow" />
+        <a className="btn ghost small" href="/chats">← Back to chats</a>
+      </header>
+      <div className="page">
+        <div className="card stack">
+          <div className="row"><h1 className="grow">Team</h1><span className="badge">{users.length} members</span></div>
+          <table>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td><span className="row" style={{ flexWrap: "nowrap" }}><Avatar name={u.name} size={30} /><strong>{u.name}</strong></span></td>
+                  <td style={{ overflowWrap: "anywhere" }}>{u.email}</td>
+                  <td><span className={"badge" + (u.role === "ADMIN" ? " warn" : "")}>{u.role === "ADMIN" ? "Admin" : "Salesperson"}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="card stack">
+          <h2>Add a salesperson</h2>
+          <form className="stack" method="post" onSubmit={add}>
+            <div className="grid2">
+              <label className="field">Name<input name="name" required /></label>
+              <label className="field">Email<input name="email" type="email" autoComplete="off" required /></label>
+              <label className="field">Password (8+ characters)<input name="password" type="password" minLength={8} autoComplete="new-password" required /></label>
+            </div>
+            {error && <div className="alert">{error}</div>}
+            <div><button>Add salesperson</button></div>
+          </form>
+        </div>
+      </div>
+    </>
   );
 }
