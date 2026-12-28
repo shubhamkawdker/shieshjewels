@@ -7,5 +7,9 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+  "vars": {
+    "COOKIE_SECURE": "true",
+    "WHATSAPP_MODE": "live"
   }
 }
