@@ -31,13 +31,15 @@ export async function endSession() {
 export async function currentUser() {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
+  let uid: number;
   try {
     const { payload } = await jwtVerify(token, secret());
-    return await db.user.findUnique({
-      where: { id: Number(payload.uid) },
-      select: { id: true, name: true, email: true, role: true },
-    });
+    uid = Number(payload.uid);
   } catch {
     return null;
   }
+  return db.user.findUnique({
+    where: { id: uid },
+    select: { id: true, name: true, email: true, role: true },
+  });
 }
