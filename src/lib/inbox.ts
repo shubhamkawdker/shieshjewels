@@ -101,8 +101,12 @@ async function receiveDirectMessage(waId: string, name: string, body: string, wa
   let conversation = await db.conversation.findUnique({ where: { customerWaId: waId } });
   if (!conversation) {
     const rep = await assignRep();
-    conversation = await db.conversation.create({
-      data: { title: name, customerCompany: "", ownerId: rep.id, customerWaId: waId },
+    // upsert, not create: a concurrent/retried delivery for the same new customer can race here,
+    // and create() would throw an uncaught unique-constraint error on customerWaId.
+    conversation = await db.conversation.upsert({
+      where: { customerWaId: waId },
+      update: {},
+      create: { title: name, customerCompany: "", ownerId: rep.id, customerWaId: waId },
     });
   }
   try {
