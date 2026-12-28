@@ -1,12 +1,23 @@
 "use client";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { call } from "@/lib/client";
-import { Avatar, Brand, clock, day } from "../ui";
+import { Avatar, clock, day } from "../ui";
+import { AppShell } from "../shell";
 
 export default function Chats() {
+  return (
+    <Suspense fallback={<div className="empty">Loading…</div>}>
+      <ChatsInner />
+    </Suspense>
+  );
+}
+
+function ChatsInner() {
+  const openLeadId = useSearchParams().get("id");
   const [user, setUser] = useState<any>(null);
   const [list, setList] = useState<any[]>([]);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(openLeadId ? Number(openLeadId) : null);
   const [chat, setChat] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -74,17 +85,7 @@ export default function Chats() {
   const shown = list.filter((c) => `${c.title} ${c.customerCompany}`.toLowerCase().includes(q));
 
   return (
-    <>
-      <header className="topbar">
-        <Brand />
-        <span className="grow" />
-        <Avatar name={user.name} size={34} />
-        <div className="who">
-          <strong>{user.name}</strong>
-        </div>
-        <button className="ghost small" onClick={() => call("/api/logout", {}).then(() => (location.href = "/login"))}>Log out</button>
-      </header>
-
+    <AppShell active="chats" user={user} title="Communication Inbox" flush>
       <div className="inbox">
         <aside className="side">
           <div className="side-head stack">
@@ -255,6 +256,6 @@ export default function Chats() {
           )}
         </main>
       </div>
-    </>
+    </AppShell>
   );
 }

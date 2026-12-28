@@ -12,7 +12,7 @@ export default function Login() {
     setBusy(true);
     try {
       await call("/api/login", Object.fromEntries(new FormData(e.currentTarget)));
-      location.href = "/chats";
+      location.href = "/dashboard";
     } catch (err: any) {
       setError(err.message);
       setBusy(false);

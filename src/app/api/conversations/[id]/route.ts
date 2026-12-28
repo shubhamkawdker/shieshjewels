@@ -31,8 +31,8 @@ export const PATCH = (req: Request, { params }: Ctx) =>
   api(async () => {
     const user = await requireUser();
     const { id } = await requireConversation(user, (await params).id);
-    const { relayReplies, status } = await req.json();
-    const data: { relayReplies?: boolean; status?: LeadStatus } = {};
+    const { relayReplies, status, followUpAt } = await req.json();
+    const data: { relayReplies?: boolean; status?: LeadStatus; followUpAt?: Date | null } = {};
     if (relayReplies !== undefined) {
       if (typeof relayReplies !== "boolean") throw new HttpError(400, "relayReplies must be true or false");
       data.relayReplies = relayReplies;
@@ -40,6 +40,15 @@ export const PATCH = (req: Request, { params }: Ctx) =>
     if (status !== undefined) {
       if (!LEAD_STATUSES.includes(status)) throw new HttpError(400, `status must be one of ${LEAD_STATUSES.join(", ")}`);
       data.status = status;
+    }
+    if (followUpAt !== undefined) {
+      if (followUpAt === null) {
+        data.followUpAt = null;
+      } else {
+        const d = new Date(followUpAt);
+        if (Number.isNaN(d.getTime())) throw new HttpError(400, "followUpAt must be a valid date or null");
+        data.followUpAt = d;
+      }
     }
     await db.conversation.update({ where: { id }, data });
   });

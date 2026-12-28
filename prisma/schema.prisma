@@ -48,6 +48,7 @@ model Conversation {
   // Set when this conversation is a direct 1:1 chat with a customer (as opposed to a WhatsApp group).
   customerWaId    String?   @unique
   status          LeadStatus @default(NEW)
+  followUpAt      DateTime?
   groups          WaGroup[]
   messages        Message[]
   createdAt       DateTime  @default(now())

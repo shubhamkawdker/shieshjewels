@@ -1,20 +1,26 @@
 import { api, HttpError, requireUser, visibleTo } from "@/lib/access";
 import { db } from "@/lib/db";
 import { addGroup, CUSTOMERS_PER_GROUP } from "@/lib/inbox";
-
-// Shown once a conversation is real: either it has a group that actually exists on
-// WhatsApp, or it's a direct 1:1 lead (which has no group at all).
-const isReal = {
-  OR: [{ groups: { some: { waGroupId: { not: null }, error: null } } }, { customerWaId: { not: null } }],
-};
+import { isRealConversation } from "@/lib/leads";
 
 export const GET = () =>
   api(async () => {
     const user = await requireUser();
-    const conversations = await db.conversation.findMany({
-      where: { AND: [isReal, visibleTo(user)] },
+    const rows = await db.conversation.findMany({
+      where: { AND: [isRealConversation, visibleTo(user)] },
       orderBy: { updatedAt: "desc" },
+      include: {
+        owner: { select: { name: true } },
+        _count: { select: { messages: true } },
+        messages: { take: 1, orderBy: { id: "desc" }, select: { body: true, direction: true, createdAt: true } },
+      },
     });
+    const conversations = rows.map(({ messages, _count, owner, ...c }) => ({
+      ...c,
+      ownerName: owner.name,
+      messageCount: _count.messages,
+      lastMessage: messages[0] ?? null,
+    }));
     return { user, conversations };
   });
 
