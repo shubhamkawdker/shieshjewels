@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-const g = globalThis as unknown as { prisma?: PrismaClient; prismaConnStr?: string };
+const g = globalThis as unknown as { prisma?: PrismaClient };
 
 function createClient(connectionString: string) {
   const adapter = new PrismaPg({
@@ -28,10 +28,11 @@ function getConnectionString(): string {
 }
 
 function getClient(): PrismaClient {
-  const connectionString = getConnectionString();
-  if (g.prisma && g.prismaConnStr === connectionString) return g.prisma;
-  g.prismaConnStr = connectionString;
-  return (g.prisma = createClient(connectionString));
+  // Create the pool (and its connection string lookup) exactly once per isolate.
+  // Hyperdrive's connection string is not guaranteed stable across requests, so
+  // re-deriving and comparing it on every access would recreate the pool
+  // per-request and leak connections, exactly like the bug this replaced.
+  return g.prisma ?? (g.prisma = createClient(getConnectionString()));
 }
 
 export const db = new Proxy({} as PrismaClient, {
