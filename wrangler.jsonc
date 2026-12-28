@@ -15,5 +15,11 @@
   },
   "observability": {
     "enabled": true
-  }
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "0e05833afc604c32919eea6d6c3e9c24"
+    }
+  ]
 }
