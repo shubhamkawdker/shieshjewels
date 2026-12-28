@@ -2,7 +2,6 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { cache } from "react";
-import { after } from "next/server";
 
 function getConnectionString(): string {
   try {
@@ -26,16 +25,7 @@ const getDb = cache((): PrismaClient => {
     connectionString: getConnectionString(),
     maxUses: 1,
   });
-  const client = new PrismaClient({ adapter });
-  // Without this, the pg Pool outlives the request and can later emit an
-  // error event (or hold a stale connection) during an unrelated later
-  // request sharing the same isolate, crashing it with an uncaught exception.
-  try {
-    after(() => client.$disconnect());
-  } catch {
-    // after() needs a request context (e.g. not available in local scripts); nothing to clean up there.
-  }
-  return client;
+  return new PrismaClient({ adapter });
 });
 
 export const db = new Proxy({} as PrismaClient, {
