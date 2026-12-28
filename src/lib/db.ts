@@ -1,20 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-
-const g = globalThis as unknown as { prisma?: PrismaClient };
-
-function createClient(connectionString: string) {
-  const adapter = new PrismaPg({
-    connectionString,
-    max: 5,
-    connectionTimeoutMillis: 5_000,
-    idleTimeoutMillis: 10_000,
-    statement_timeout: 10_000,
-    query_timeout: 10_000,
-  });
-  return new PrismaClient({ adapter });
-}
+import { cache } from "react";
 
 function getConnectionString(): string {
   try {
@@ -27,17 +14,23 @@ function getConnectionString(): string {
   return process.env.DATABASE_URL!;
 }
 
-function getClient(): PrismaClient {
-  // Create the pool (and its connection string lookup) exactly once per isolate.
-  // Hyperdrive's connection string is not guaranteed stable across requests, so
-  // re-deriving and comparing it on every access would recreate the pool
-  // per-request and leak connections, exactly like the bug this replaced.
-  return g.prisma ?? (g.prisma = createClient(getConnectionString()));
-}
+// Cloudflare's Hyperdrive docs warn against caching a Pool/Client across
+// requests at module scope: Hyperdrive does its own pooling to the origin,
+// and a Worker-side client cached on globalThis can go stale and hang.
+// `cache()` scopes this to a single request (via Next's per-request storage)
+// so queries within one request share a client, but each request gets a
+// fresh one. `maxUses: 1` ensures no single pg connection is reused either.
+const getDb = cache((): PrismaClient => {
+  const adapter = new PrismaPg({
+    connectionString: getConnectionString(),
+    maxUses: 1,
+  });
+  return new PrismaClient({ adapter });
+});
 
 export const db = new Proxy({} as PrismaClient, {
   get(_target, prop) {
-    const client = getClient();
+    const client = getDb();
     return Reflect.get(client as object, prop, client);
   },
 });
