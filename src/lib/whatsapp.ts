@@ -1,0 +1,61 @@
+// Everything that depends on Meta's formats lives here and in parseWebhook (inbox.ts).
+// NOTE: these shapes come from third-party documentation and have NOT been verified
+// against a real Official Business Account yet.
+import { randomUUID } from "node:crypto";
+
+export const isLive = () => process.env.WHATSAPP_MODE === "live";
+
+export type CreatedGroup = { waGroupId?: string; requestId?: string; inviteLink?: string };
+
+function env(name: string) {
+  const v = process.env[name];
+  if (!v) throw new Error(`${name} is not set`);
+  return v;
+}
+
+async function graph(path: string, body?: object) {
+  const version = process.env.WHATSAPP_GRAPH_VERSION || "v26.0";
+  const res = await fetch(`https://graph.facebook.com/${version}/${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: `Bearer ${env("WHATSAPP_ACCESS_TOKEN")}`,
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.message || `WhatsApp API error ${res.status}`);
+  return json;
+}
+
+export async function createGroup(subject: string): Promise<CreatedGroup> {
+  if (!isLive()) {
+    const id = randomUUID().replace(/-/g, "").slice(0, 18);
+    return { waGroupId: `${id}@g.us`, inviteLink: `https://chat.whatsapp.com/TEST${id}` };
+  }
+  const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/groups`, {
+    messaging_product: "whatsapp",
+    subject,
+    join_approval_mode: "auto_approve",
+  });
+  // The id may come back now, or later in a group_lifecycle_update webhook.
+  const waGroupId: string | undefined = res.id ?? res.group_id ?? res.data?.groups?.[0]?.id;
+  let inviteLink: string | undefined;
+  if (waGroupId) inviteLink = (await graph(`${waGroupId}/invite_link`).catch(() => ({}))).invite_link;
+  return { waGroupId, requestId: res.request_id, inviteLink };
+}
+
+export async function sendGroupText(waGroupId: string, text: string): Promise<string> {
+  if (!isLive()) return `wamid.TEST-${randomUUID()}`;
+  const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/messages`, {
+    messaging_product: "whatsapp",
+    recipient_type: "group",
+    to: waGroupId,
+    type: "text",
+    text: { body: text },
+  });
+  const id = res.messages?.[0]?.id;
+  if (!id) throw new Error("WhatsApp did not return a message id");
+  return id;
+}

@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SALES
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(SALES)
+  conversations Conversation[]
+  messages      Message[]
+  createdAt     DateTime       @default(now())
+}
+
+// One chat as our app shows it. It can span several linked WhatsApp groups.
+model Conversation {
+  id              Int       @id @default(autoincrement())
+  title           String
+  customerCompany String
+  ownerId         Int
+  owner           User      @relation(fields: [ownerId], references: [id])
+  relayReplies    Boolean   @default(false)
+  groups          WaGroup[]
+  messages        Message[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now())
+}
+
+model WaGroup {
+  id             Int           @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation  @relation(fields: [conversationId], references: [id])
+  name           String
+  waGroupId      String?       @unique
+  requestId      String?
+  inviteLink     String?
+  error          String?       @db.Text
+  participants   Participant[]
+  messages       Message[]
+  deliveries     Delivery[]
+}
+
+model Participant {
+  id      Int       @id @default(autoincrement())
+  groupId Int
+  group   WaGroup   @relation(fields: [groupId], references: [id])
+  waId    String
+  name    String?
+  leftAt  DateTime?
+
+  @@unique([groupId, waId])
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  // Set for incoming messages only; outgoing ones go to every group (see Delivery).
+  groupId        Int?
+  group          WaGroup?     @relation(fields: [groupId], references: [id])
+  direction      Direction
+  senderUserId   Int?
+  senderUser     User?        @relation(fields: [senderUserId], references: [id])
+  senderName     String
+  senderWaId     String?
+  body           String       @db.Text
+  waMessageId    String?      @unique
+  deliveries     Delivery[]
+  createdAt      DateTime     @default(now())
+}
+
+model Delivery {
+  id          Int     @id @default(autoincrement())
+  messageId   Int
+  message     Message @relation(fields: [messageId], references: [id])
+  groupId     Int
+  group       WaGroup @relation(fields: [groupId], references: [id])
+  waMessageId String? @unique
+  status      String
+  error       String? @db.Text
+}
