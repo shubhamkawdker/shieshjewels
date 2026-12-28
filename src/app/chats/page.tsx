@@ -145,6 +145,22 @@ export default function Chats() {
                     <div className="row" style={{ flexWrap: "nowrap" }}>
                       <strong className="grow truncate">{g.name}</strong>
                       <span className="badge">{g.participants.length}/7 joined</span>
+                      <button
+                        type="button"
+                        className="ghost small"
+                        disabled={busy}
+                        onClick={() => {
+                          if (!window.confirm(`Delete "${g.name}"? This removes the group from WhatsApp itself, for every participant.`)) return;
+                          if (chat.groups.length === 1) {
+                            openRef.current = null; // last group: the whole chat disappears, stop refreshing it
+                            setOpenId(null);
+                            setChat(null);
+                          }
+                          run(() => call(`/api/conversations/${chat.id}/groups/${g.id}`, undefined, "DELETE"));
+                        }}
+                      >
+                        Delete
+                      </button>
                     </div>
                     <div className="muted truncate" title={g.participants.map((p: any) => p.name || p.waId).join(", ")}>
                       {g.participants.map((p: any) => p.name || p.waId).join(", ") || "Waiting for customers to join"}

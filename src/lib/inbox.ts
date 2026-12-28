@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { addParticipants, createGroup, sendGroupText } from "./whatsapp";
+import { addParticipants, createGroup, deleteGroup, sendGroupText } from "./whatsapp";
 
 /** Participant limit is 8 and we assume the business number takes one of them. */
 export const CUSTOMERS_PER_GROUP = 7;
@@ -32,6 +32,23 @@ export async function addGroup(conversationId: number, phoneNumbers: string[] = 
     }
   } catch (e) {
     await db.waGroup.update({ where: { id: group.id }, data: { error: errorText(e) } });
+  }
+}
+
+/** Dissolves the group on WhatsApp (if it ever got there) and removes it from this app. */
+export async function removeGroup(groupId: number) {
+  const group = await db.waGroup.findUniqueOrThrow({ where: { id: groupId } });
+  if (group.waGroupId) await deleteGroup(group.waGroupId);
+
+  await db.message.updateMany({ where: { groupId }, data: { groupId: null } });
+  await db.delivery.deleteMany({ where: { groupId } });
+  await db.participant.deleteMany({ where: { groupId } });
+  await db.waGroup.delete({ where: { id: groupId } });
+
+  const remaining = await db.waGroup.count({ where: { conversationId: group.conversationId } });
+  if (remaining === 0) {
+    await db.message.deleteMany({ where: { conversationId: group.conversationId } });
+    await db.conversation.delete({ where: { id: group.conversationId } });
   }
 }
 

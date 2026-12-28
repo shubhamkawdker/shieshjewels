@@ -13,10 +13,10 @@ function env(name: string) {
   return v;
 }
 
-async function graph(path: string, body?: object) {
+async function graph(path: string, body?: object, method?: string) {
   const version = process.env.WHATSAPP_GRAPH_VERSION || "v26.0";
   const res = await fetch(`https://graph.facebook.com/${version}/${path}`, {
-    method: body ? "POST" : "GET",
+    method: method || (body ? "POST" : "GET"),
     headers: {
       Authorization: `Bearer ${env("WHATSAPP_ACCESS_TOKEN")}`,
       "Content-Type": "application/json",
@@ -72,6 +72,12 @@ export async function listGroups(): Promise<RemoteGroup[]> {
     after = page.length ? res?.paging?.cursors?.after : undefined;
   } while (after);
   return groups;
+}
+
+/** Dissolves the group on WhatsApp itself, removing every participant including the business. */
+export async function deleteGroup(waGroupId: string): Promise<void> {
+  if (!isLive()) return;
+  await graph(waGroupId, undefined, "DELETE");
 }
 
 export async function sendGroupText(waGroupId: string, text: string): Promise<string> {
