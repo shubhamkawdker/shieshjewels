@@ -10,8 +10,12 @@ export const GET = (_: Request, { params }: Ctx) =>
     return db.conversation.findUnique({
       where: { id },
       include: {
-        owner: { select: { name: true } },
-        groups: { include: { participants: { where: { leftAt: null } } }, orderBy: { id: "asc" } },
+        // Only groups that actually exist on WhatsApp are shown to the admin.
+        groups: {
+          where: { waGroupId: { not: null }, error: null },
+          include: { participants: { where: { leftAt: null } } },
+          orderBy: { id: "asc" },
+        },
         messages: {
           include: { deliveries: true, group: { select: { name: true } } },
           orderBy: { id: "asc" },

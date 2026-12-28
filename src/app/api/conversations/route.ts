@@ -1,13 +1,15 @@
-import { api, HttpError, requireUser, visibleTo } from "@/lib/access";
+import { api, HttpError, requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { addGroup, CUSTOMERS_PER_GROUP } from "@/lib/inbox";
+
+// Only groups that actually exist on WhatsApp are shown to the admin.
+const onWhatsApp = { groups: { some: { waGroupId: { not: null }, error: null } } };
 
 export const GET = () =>
   api(async () => {
     const user = await requireUser();
     const conversations = await db.conversation.findMany({
-      where: visibleTo(user),
-      include: { owner: { select: { name: true } } },
+      where: onWhatsApp,
       orderBy: { updatedAt: "desc" },
     });
     return { user, conversations };

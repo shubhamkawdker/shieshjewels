@@ -57,6 +57,23 @@ export async function addParticipants(waGroupId: string, waIds: string[]): Promi
   return waIds;
 }
 
+export type RemoteGroup = { id: string; subject: string };
+
+/** Groups that already exist on WhatsApp for this business number, e.g. created directly in the app. */
+export async function listGroups(): Promise<RemoteGroup[]> {
+  if (!isLive()) return [];
+  const groups: RemoteGroup[] = [];
+  let after: string | undefined;
+  do {
+    const qs = new URLSearchParams({ limit: "200", ...(after ? { after } : {}) });
+    const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/groups?${qs}`);
+    const page: any[] = res?.data?.groups ?? res?.data ?? res?.groups ?? [];
+    for (const g of page) if (g?.id) groups.push({ id: g.id, subject: g.subject || "" });
+    after = page.length ? res?.paging?.cursors?.after : undefined;
+  } while (after);
+  return groups;
+}
+
 export async function sendGroupText(waGroupId: string, text: string): Promise<string> {
   if (!isLive()) return `wamid.TEST-${randomUUID()}`;
   const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/messages`, {
