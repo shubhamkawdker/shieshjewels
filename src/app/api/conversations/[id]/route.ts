@@ -14,9 +14,7 @@ export const GET = (_: Request, { params }: Ctx) =>
       where: { id },
       include: {
         owner: { select: { name: true } },
-        // Only groups that actually exist on WhatsApp are shown to the admin.
         groups: {
-          where: { waGroupId: { not: null }, error: null },
           include: { participants: { where: { leftAt: null } } },
           orderBy: { id: "asc" },
         },

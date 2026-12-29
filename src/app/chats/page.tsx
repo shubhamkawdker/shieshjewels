@@ -292,58 +292,68 @@ function ChatsInner() {
 
               {!chat.customerWaId && (
               <div className="groups">
-                {chat.groups.map((g: any) => (
-                  <div key={g.id} className="group-card">
-                    <div className="row" style={{ flexWrap: "nowrap" }}>
-                      <strong className="grow truncate">{g.name}</strong>
-                      <span className="badge">{g.participants.length}/7 joined</span>
-                      <button
-                        type="button"
-                        className="ghost small"
-                        disabled={busy}
-                        onClick={() => {
-                          if (!window.confirm(`Delete "${g.name}"? This removes the group from WhatsApp itself, for every participant.`)) return;
-                          if (chat.groups.length === 1) {
-                            openRef.current = null; // last group: the whole chat disappears, stop refreshing it
-                            setOpenId(null);
-                            setChat(null);
-                          }
-                          run(() => call(`/api/conversations/${chat.id}/groups/${g.id}`, undefined, "DELETE"));
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                    <div className="muted truncate" title={g.participants.map((p: any) => p.name || p.waId).join(", ")}>
-                      {g.participants.map((p: any) => p.name || p.waId).join(", ") || "Waiting for customers to join"}
-                    </div>
-                    {g.inviteLink && (
+                {chat.groups.map((g: any) => {
+                  const deleteGroup = () => {
+                    if (!window.confirm(`Delete "${g.name}"? ${g.waGroupId ? "This removes the group from WhatsApp itself, for every participant." : "This removes the failed attempt."}`)) return;
+                    if (chat.groups.length === 1) {
+                      openRef.current = null; // last group: the whole chat disappears, stop refreshing it
+                      setOpenId(null);
+                      setChat(null);
+                    }
+                    run(() => call(`/api/conversations/${chat.id}/groups/${g.id}`, undefined, "DELETE"));
+                  };
+                  return (
+                    <div key={g.id} className="group-card">
                       <div className="row" style={{ flexWrap: "nowrap" }}>
-                        <span className="muted grow truncate" title={g.inviteLink}>{g.inviteLink}</span>
-                        <button type="button" className="ghost small" onClick={() => copy(g.inviteLink)}>{copied === g.inviteLink ? "Copied ✓" : "Copy link"}</button>
+                        <strong className="grow truncate">{g.name}</strong>
+                        {g.waGroupId && <span className="badge">{g.participants.length}/7 joined</span>}
+                        {g.error && <span className="badge warn">Failed</span>}
+                        {!g.waGroupId && !g.error && <span className="badge warn">Creating…</span>}
+                        <button type="button" className="ghost small" disabled={busy} onClick={deleteGroup}>Delete</button>
                       </div>
-                    )}
-                    {g.inviteLink?.includes("/TEST") && <span><span className="badge warn">Test link · will not open in WhatsApp</span></span>}
-                    <form
-                      className="row"
-                      style={{ flexWrap: "nowrap" }}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!phone.trim()) return;
-                        run(() => call(`/api/conversations/${chat.id}/groups/${g.id}/participants`, { phone })).then(() => setPhone(""));
-                      }}
-                    >
-                      <input
-                        className="grow"
-                        type="tel"
-                        placeholder="Add by phone number (e.g. 9198XXXXXXX)"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                      />
-                      <button type="submit" className="ghost small" disabled={busy || !phone.trim()}>Add</button>
-                    </form>
-                  </div>
-                ))}
+                      {g.error && (
+                        <div className="alert">
+                          WhatsApp couldn't create this group: {g.error}. Delete it and try again, or check your WhatsApp Business account's Groups API access.
+                        </div>
+                      )}
+                      {!g.waGroupId && !g.error && (
+                        <div className="muted">Waiting for WhatsApp to confirm this group…</div>
+                      )}
+                      {g.waGroupId && (
+                        <>
+                          <div className="muted truncate" title={g.participants.map((p: any) => p.name || p.waId).join(", ")}>
+                            {g.participants.map((p: any) => p.name || p.waId).join(", ") || "Waiting for customers to join"}
+                          </div>
+                          {g.inviteLink && (
+                            <div className="row" style={{ flexWrap: "nowrap" }}>
+                              <span className="muted grow truncate" title={g.inviteLink}>{g.inviteLink}</span>
+                              <button type="button" className="ghost small" onClick={() => copy(g.inviteLink)}>{copied === g.inviteLink ? "Copied ✓" : "Copy link"}</button>
+                            </div>
+                          )}
+                          {g.inviteLink?.includes("/TEST") && <span><span className="badge warn">Test link · will not open in WhatsApp</span></span>}
+                          <form
+                            className="row"
+                            style={{ flexWrap: "nowrap" }}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!phone.trim()) return;
+                              run(() => call(`/api/conversations/${chat.id}/groups/${g.id}/participants`, { phone })).then(() => setPhone(""));
+                            }}
+                          >
+                            <input
+                              className="grow"
+                              type="tel"
+                              placeholder="Add by phone number (e.g. 9198XXXXXXX)"
+                              value={phone}
+                              onChange={(e) => setPhone(e.target.value)}
+                            />
+                            <button type="submit" className="ghost small" disabled={busy || !phone.trim()}>Add</button>
+                          </form>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
                 <button
                   type="button"
                   className="ghost small"
