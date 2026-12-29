@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { Avatar, day, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
 
@@ -56,9 +56,7 @@ export default function Team() {
 
   useEffect(() => {
     call("/api/conversations").then((d) => setUser(d.user)).catch(() => {});
-    refresh().catch(() => {});
-    const timer = setInterval(() => refresh().catch(() => {}), 10000);
-    return () => clearInterval(timer);
+    return poll(refresh, 10000);
   }, []);
 
   if (!user) return <div className="empty">Loading…</div>;

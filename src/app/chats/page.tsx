@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { Avatar, clock, day, money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
 
@@ -166,12 +166,7 @@ function ChatsInner() {
   }, []);
 
   // Poll every few seconds; good enough for a POC.
-  useEffect(() => {
-    const tick = () => refresh().catch(() => {});
-    tick();
-    const timer = setInterval(tick, 3000);
-    return () => clearInterval(timer);
-  }, [refresh, openId]);
+  useEffect(() => poll(refresh, 3000), [refresh, openId]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView();

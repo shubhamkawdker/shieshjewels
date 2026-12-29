@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { AppShell } from "../shell";
 
 function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string }) {
@@ -74,9 +74,7 @@ export default function Integrations() {
   useEffect(() => {
     if (!user || user.role !== "ADMIN") return;
     const tick = () => call("/api/integrations/status").then(setStatus).catch((e) => setError(e.message));
-    tick();
-    const timer = setInterval(tick, 15000);
-    return () => clearInterval(timer);
+    return poll(tick, 15000);
   }, [user]);
 
   if (!user) return <div className="empty">Loading…</div>;

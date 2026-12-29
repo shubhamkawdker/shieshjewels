@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
 
@@ -11,9 +11,7 @@ export default function Reports() {
   useEffect(() => {
     call("/api/conversations").then((d) => setUser(d.user)).catch(() => {});
     const tick = () => call("/api/reports").then(setData).catch(() => {});
-    tick();
-    const timer = setInterval(tick, 15000);
-    return () => clearInterval(timer);
+    return poll(tick, 15000);
   }, []);
 
   if (!user || !data) return <div className="empty">Loading…</div>;

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { Avatar, day, STATUSES, STATUS_LABEL, OPEN_STATUSES } from "../ui";
 import { AppShell } from "../shell";
 
@@ -18,10 +18,7 @@ export default function Dashboard() {
   useEffect(() => {
     const tick = () => call("/api/conversations").then((d) => { setUser(d.user); setList(d.conversations); }).catch(() => {});
     const tickFollowups = () => call("/api/followups").then((d) => setFollowups(d.followups)).catch(() => {});
-    tick();
-    tickFollowups();
-    const timer = setInterval(() => { tick(); tickFollowups(); }, 10000);
-    return () => clearInterval(timer);
+    return poll(() => Promise.all([tick(), tickFollowups()]), 10000);
   }, []);
 
   if (!user) return <div className="empty">Loading…</div>;

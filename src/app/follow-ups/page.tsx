@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { Avatar, day } from "../ui";
 import { AppShell } from "../shell";
 
@@ -86,11 +86,7 @@ export default function FollowUps() {
     ]);
   }
 
-  useEffect(() => {
-    refresh().catch(() => {});
-    const timer = setInterval(() => refresh().catch(() => {}), 10000);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => poll(refresh, 10000), []);
 
   async function add(input: any) {
     await call("/api/followups", input);

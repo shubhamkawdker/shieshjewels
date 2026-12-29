@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { call } from "@/lib/client";
+import { call, poll } from "@/lib/client";
 import { Avatar, day, money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
 
@@ -44,11 +44,7 @@ export default function Leads() {
     return call("/api/conversations").then((d) => { setUser(d.user); setList(d.conversations); });
   }
 
-  useEffect(() => {
-    refresh().catch(() => {});
-    const timer = setInterval(() => refresh().catch(() => {}), 10000);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => poll(refresh, 10000), []);
 
   async function setLeadStatus(id: number, value: string) {
     setError("");
