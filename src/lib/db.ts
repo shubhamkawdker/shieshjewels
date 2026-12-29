@@ -10,7 +10,39 @@ function createClient(connectionString: string): PrismaClient {
   // in parallel otherwise exceed the database's connection limit and get
   // refused. Extra queries wait for a free connection instead of failing.
   const adapter = new PrismaPg({ connectionString, maxUses: 1, max: 3 });
-  return new PrismaClient({ adapter });
+  return withReadRetry(new PrismaClient({ adapter }));
+}
+
+// Hyperdrive occasionally drops a connection mid-query ("Network connection
+// lost"). A read is safe to repeat, so retry it once on a fresh connection;
+// writes are never retried, so nothing can be applied twice.
+const READ_OPERATIONS = new Set([
+  "findUnique", "findUniqueOrThrow", "findFirst", "findFirstOrThrow",
+  "findMany", "count", "aggregate", "groupBy",
+]);
+
+// A read is idempotent, so retrying is safe for any transient failure. Skip
+// only errors a retry cannot fix: an invalid query, or "record not found".
+function isRetryable(error: unknown): boolean {
+  const e = error as { name?: string; code?: string };
+  if (e?.name === "PrismaClientValidationError") return false;
+  if (e?.code === "P2025") return false;
+  return true;
+}
+
+function withReadRetry(client: PrismaClient): PrismaClient {
+  return client.$extends({
+    query: {
+      async $allOperations({ operation, args, query }) {
+        try {
+          return await query(args);
+        } catch (error) {
+          if (!READ_OPERATIONS.has(operation) || !isRetryable(error)) throw error;
+          return query(args);
+        }
+      },
+    },
+  }) as unknown as PrismaClient;
 }
 
 // One client per request. On Workers, the request's ExecutionContext (`ctx`)
