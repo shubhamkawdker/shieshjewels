@@ -5,7 +5,11 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 function createClient(connectionString: string): PrismaClient {
   // `maxUses: 1` closes each pg connection after one use, so no socket is
   // ever carried over into another request (Hyperdrive does the real pooling).
-  const adapter = new PrismaPg({ connectionString, maxUses: 1 });
+  // `max: 3` caps how many connections one request opens at once: routes like
+  // /api/reports run eight queries in a Promise.all, and a few such requests
+  // in parallel otherwise exceed the database's connection limit and get
+  // refused. Extra queries wait for a free connection instead of failing.
+  const adapter = new PrismaPg({ connectionString, maxUses: 1, max: 3 });
   return new PrismaClient({ adapter });
 }
 
