@@ -12,7 +12,7 @@ export const GET = () =>
       include: {
         owner: { select: { name: true } },
         _count: { select: { messages: true } },
-        messages: { take: 1, orderBy: { id: "desc" }, select: { body: true, direction: true, createdAt: true } },
+        messages: { take: 1, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { body: true, direction: true, createdAt: true } },
       },
     });
     const conversations = rows.map(({ messages, _count, owner, ...c }) => ({

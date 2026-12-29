@@ -1,6 +1,6 @@
 import { api, requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
-import { isLive } from "@/lib/whatsapp";
+import { isLive, numberStatus } from "@/lib/whatsapp";
 
 function mask(v: string | undefined) {
   if (!v) return null;
@@ -10,11 +10,13 @@ function mask(v: string | undefined) {
 export const GET = () =>
   api(async () => {
     await requireUser("ADMIN");
-    const [lastInbound, lastOutbound, failedDeliveries, totalLeads] = await Promise.all([
+    const [lastInbound, lastOutbound, failedDeliveries, totalLeads, lastPhoneApp, coexistence] = await Promise.all([
       db.message.findFirst({ where: { direction: "IN" }, orderBy: { id: "desc" }, select: { createdAt: true } }),
       db.message.findFirst({ where: { direction: "OUT" }, orderBy: { id: "desc" }, select: { createdAt: true } }),
       db.delivery.count({ where: { status: "failed" } }),
       db.conversation.count({ where: { customerWaId: { not: null } } }),
+      db.message.findFirst({ where: { direction: "OUT", senderUserId: null, groupId: null }, orderBy: { id: "desc" }, select: { createdAt: true } }),
+      numberStatus().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     ]);
     return {
       mode: isLive() ? "live" : "mock",
@@ -30,5 +32,7 @@ export const GET = () =>
       lastOutboundAt: lastOutbound?.createdAt ?? null,
       failedDeliveries,
       totalLeads,
+      coexistence,
+      lastPhoneAppAt: lastPhoneApp?.createdAt ?? null,
     };
   });

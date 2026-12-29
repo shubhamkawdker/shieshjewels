@@ -96,28 +96,92 @@ export async function sendFromApp(conversationId: number, user: { id: number; na
   await deliver(message.id, groups, body);
 }
 
-/** A direct 1:1 enquiry: find the lead for this customer, or auto-create one, then store the message. */
-async function receiveDirectMessage(waId: string, name: string, body: string, waMessageId: string) {
-  let conversation = await db.conversation.findUnique({ where: { customerWaId: waId } });
-  if (!conversation) {
-    const rep = await assignRep();
-    // upsert, not create: a concurrent/retried delivery for the same new customer can race here,
-    // and create() would throw an uncaught unique-constraint error on customerWaId.
-    conversation = await db.conversation.upsert({
-      where: { customerWaId: waId },
-      update: {},
-      create: { title: name, customerCompany: "", ownerId: rep.id, customerWaId: waId },
-    });
-  }
+const messageBody = (m: any): string =>
+  m.type === "text" ? m.text?.body ?? "" : `[${m.type}] ${m[m.type]?.caption ?? ""}`.trim();
+
+/** The lead for this customer's 1:1 chat, created (and assigned to a rep) the first time they appear. */
+async function directConversation(waId: string, name: string) {
+  const existing = await db.conversation.findUnique({ where: { customerWaId: waId } });
+  if (existing) return existing;
+  const rep = await assignRep();
+  // upsert, not create: a concurrent/retried delivery for the same new customer can race here,
+  // and create() would throw an uncaught unique-constraint error on customerWaId.
+  return db.conversation.upsert({
+    where: { customerWaId: waId },
+    update: {},
+    create: { title: name, customerCompany: "", ownerId: rep.id, customerWaId: waId },
+  });
+}
+
+/** Stores one message of a 1:1 chat; returns false if WhatsApp already delivered it before. */
+async function storeDirectMessage(data: {
+  conversationId: number; direction: "IN" | "OUT"; senderName: string; senderWaId?: string;
+  body: string; waMessageId: string; createdAt?: Date;
+}) {
   try {
-    await db.message.create({
-      data: { conversationId: conversation.id, direction: "IN", senderName: name, senderWaId: waId, body, waMessageId },
-    });
+    await db.message.create({ data });
   } catch (e: any) {
-    if (e?.code === "P2002") return; // WhatsApp delivered the same webhook twice
+    if (e?.code === "P2002") return false;
     throw e;
   }
-  await db.conversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
+  const at = data.createdAt ?? new Date();
+  await db.conversation.updateMany({ where: { id: data.conversationId, updatedAt: { lt: at } }, data: { updatedAt: at } });
+  return true;
+}
+
+const sentAt = (timestamp: unknown) => {
+  const s = Number(timestamp);
+  return Number.isFinite(s) && s > 0 ? new Date(s * 1000) : new Date();
+};
+
+/** A direct 1:1 enquiry: find the lead for this customer, or auto-create one, then store the message. */
+async function receiveDirectMessage(waId: string, name: string, body: string, waMessageId: string, timestamp: unknown) {
+  const conversation = await directConversation(waId, name);
+  await storeDirectMessage({
+    conversationId: conversation.id, direction: "IN", senderName: name, senderWaId: waId, body, waMessageId,
+    createdAt: sentAt(timestamp),
+  });
+}
+
+const PHONE_APP_SENDER = "WhatsApp app";
+
+/** Coexistence: a message the business sent from the WhatsApp Business phone app, so it shows in the thread too. */
+async function receiveEcho(m: any) {
+  const customer: string | undefined = m?.to ?? m?.to_user_id;
+  if (!m?.id || !customer) return;
+  const conversation = await directConversation(customer, customer);
+  await storeDirectMessage({
+    conversationId: conversation.id, direction: "OUT", senderName: PHONE_APP_SENDER,
+    body: messageBody(m), waMessageId: m.id, createdAt: sentAt(m.timestamp),
+  });
+}
+
+/** Coexistence: one-time import of past 1:1 chats from the phone app after onboarding (group chats are not included). */
+async function receiveHistory(chunk: any, businessNumber: string) {
+  for (const thread of chunk?.threads ?? []) {
+    const customer: string | undefined = thread?.id;
+    if (!customer) continue;
+    const conversation = await directConversation(customer, customer);
+    for (const m of thread.messages ?? []) {
+      if (!m?.id) continue;
+      const fromBusiness = m.from === businessNumber || (m.to && m.to === customer);
+      await storeDirectMessage({
+        conversationId: conversation.id,
+        direction: fromBusiness ? "OUT" : "IN",
+        senderName: fromBusiness ? PHONE_APP_SENDER : conversation.title,
+        senderWaId: fromBusiness ? undefined : customer,
+        body: messageBody(m), waMessageId: m.id, createdAt: sentAt(m.timestamp),
+      });
+    }
+  }
+}
+
+/** Coexistence: phone-app contacts, used to give leads still named by their number a real name. */
+async function receiveContact(item: any) {
+  const phone: string | undefined = item?.contact?.phone_number?.replace(/\D/g, "");
+  const name: string | undefined = item?.contact?.full_name || item?.contact?.first_name;
+  if (item?.type !== "contact" || item?.action === "remove" || !phone || !name) return;
+  await db.conversation.updateMany({ where: { customerWaId: phone, title: phone }, data: { title: name.slice(0, 128) } });
 }
 
 async function receiveMessage(m: any, contacts: any[]) {
@@ -125,9 +189,9 @@ async function receiveMessage(m: any, contacts: any[]) {
   const waId: string = m.from ?? m.from_user_id ?? "unknown";
   const contact = contacts.find((c) => c.wa_id === m.from || c.user_id === m.from_user_id);
   const name: string = contact?.profile?.name || waId;
-  const body: string = m.type === "text" ? m.text.body : `[${m.type}] ${m[m.type]?.caption ?? ""}`.trim();
+  const body: string = messageBody(m);
 
-  if (!m.group_id) return receiveDirectMessage(waId, name, body, m.id);
+  if (!m.group_id) return receiveDirectMessage(waId, name, body, m.id, m.timestamp);
 
   const group = await db.waGroup.findUnique({ where: { waGroupId: m.group_id }, include: { conversation: true } });
   if (!group) return;
@@ -192,7 +256,11 @@ export async function processWebhook(payload: any) {
   for (const entry of payload?.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const value = change.value ?? {};
+      const businessNumber = String(value.metadata?.display_phone_number ?? "").replace(/\D/g, "");
       for (const m of value.messages ?? []) await receiveMessage(m, value.contacts ?? []);
+      for (const m of value.message_echoes ?? []) await receiveEcho(m);
+      for (const h of value.history ?? []) await receiveHistory(h, businessNumber);
+      for (const s of value.state_sync ?? []) await receiveContact(s);
       for (const g of value.groups ?? []) await groupEvent(g);
       for (const s of value.statuses ?? []) {
         await db.delivery.updateMany({ where: { waMessageId: s.id }, data: { status: s.status } });

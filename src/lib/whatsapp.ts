@@ -94,6 +94,21 @@ export async function sendGroupText(waGroupId: string, text: string): Promise<st
   return id;
 }
 
+export type NumberStatus = { onBusinessApp: boolean; platform: string | null };
+
+/** Whether the number is also active in the WhatsApp Business phone app (Coexistence), as Meta reports it. */
+export async function numberStatus(): Promise<NumberStatus> {
+  if (!isLive()) return { onBusinessApp: false, platform: null };
+  const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}?fields=is_on_biz_app,platform_type`);
+  return { onBusinessApp: Boolean(res.is_on_biz_app), platform: res.platform_type ?? null };
+}
+
+/** Coexistence only: asks Meta to send the phone app's contacts or past 1:1 chats to our webhook (allowed once, within 24h of onboarding). */
+export async function requestAppSync(syncType: "smb_app_state_sync" | "history"): Promise<void> {
+  if (!isLive()) return;
+  await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/smb_app_data`, { messaging_product: "whatsapp", sync_type: syncType });
+}
+
 /** Sends a text message directly to a customer's phone number (a 1:1 chat, not a group). */
 export async function sendText(waId: string, text: string): Promise<string> {
   if (!isLive()) return `wamid.TEST-${randomUUID()}`;

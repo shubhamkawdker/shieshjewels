@@ -13,6 +13,51 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string 
   );
 }
 
+function PhoneAppSync({ status }: { status: any }) {
+  const [note, setNote] = useState("");
+  const co = status.coexistence ?? {};
+  const on = co.onBusinessApp === true;
+
+  async function sync(type: "smb_app_state_sync" | "history", label: string) {
+    if (!window.confirm(`Ask WhatsApp to send the phone app's ${label}? Meta allows this only once, within 24 hours of linking the phone.`)) return;
+    setNote("");
+    try {
+      await call("/api/integrations/app-sync", { type });
+      setNote(`Requested. The ${label} will appear in the inbox as WhatsApp sends it.`);
+    } catch (e: any) {
+      setNote(e.message);
+    }
+  }
+
+  return (
+    <div className="card stack">
+      <h2>WhatsApp phone app sync</h2>
+      {co.error ? (
+        <Check ok={false} label="Could not read the number's status from WhatsApp" hint={co.error} />
+      ) : (
+        <Check
+          ok={on}
+          label={on ? "Number is linked to the WhatsApp Business phone app" : "Number is not linked to the WhatsApp Business phone app"}
+          hint={co.platform ?? undefined}
+        />
+      )}
+      <Check ok={Boolean(status.lastPhoneAppAt)} label="Last message sent from the phone app" hint={fmt(status.lastPhoneAppAt)} />
+      <span className="muted">
+        {on
+          ? "Replies sent from the phone show up in each chat as “WhatsApp app”. Group chats are not synced by WhatsApp."
+          : "Replies sent from the phone can only show up here once WhatsApp links this number to the phone app (Coexistence), which a Meta Tech Provider sets up through Embedded Signup."}
+      </span>
+      {on && (
+        <div className="row">
+          <button className="secondary small" onClick={() => sync("history", "past chats")}>Import past chats</button>
+          <button className="secondary small" onClick={() => sync("smb_app_state_sync", "contacts")}>Import contacts</button>
+        </div>
+      )}
+      {note && <div className="muted">{note}</div>}
+    </div>
+  );
+}
+
 function fmt(iso: string | null) {
   return iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Never";
 }
@@ -67,6 +112,8 @@ export default function Integrations() {
             <Check ok={status.failedDeliveries === 0} label={`${status.failedDeliveries} failed deliveries`} />
             <Check ok={status.totalLeads > 0} label={`${status.totalLeads} direct customer leads captured`} />
           </div>
+
+          <PhoneAppSync status={status} />
         </div>
       )}
     </AppShell>

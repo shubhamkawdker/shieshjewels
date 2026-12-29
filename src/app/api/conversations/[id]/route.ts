@@ -20,7 +20,8 @@ export const GET = (_: Request, { params }: Ctx) =>
         },
         messages: {
           include: { deliveries: true, group: { select: { name: true } } },
-          orderBy: { id: "asc" },
+          // By send time, not insert order: imported phone-app history arrives after newer messages.
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         },
         followups: {
           include: { owner: { select: { name: true } } },
