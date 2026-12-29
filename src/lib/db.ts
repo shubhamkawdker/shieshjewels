@@ -1,36 +1,55 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { cache } from "react";
 
-function getConnectionString(): string {
-  try {
-    const { env } = getCloudflareContext();
-    const hyperdrive = (env as unknown as { HYPERDRIVE?: { connectionString: string } }).HYPERDRIVE;
-    if (hyperdrive?.connectionString) return hyperdrive.connectionString;
-  } catch {
-    // Not running inside a Cloudflare request context (e.g. local `next dev`); fall through.
-  }
-  return process.env.DATABASE_URL!;
+function createClient(connectionString: string): PrismaClient {
+  // `maxUses: 1` closes each pg connection after one use, so no socket is
+  // ever carried over into another request (Hyperdrive does the real pooling).
+  const adapter = new PrismaPg({ connectionString, maxUses: 1 });
+  return new PrismaClient({ adapter });
 }
 
-// Cloudflare's Hyperdrive docs warn against caching a Pool/Client across
-// requests at module scope: Hyperdrive does its own pooling to the origin,
-// and a Worker-side client cached on globalThis can go stale and hang.
-// `cache()` scopes this to a single request (via Next's per-request storage)
-// so queries within one request share a client, but each request gets a
-// fresh one. `maxUses: 1` ensures no single pg connection is reused either.
-const getDb = cache((): PrismaClient => {
-  const adapter = new PrismaPg({
-    connectionString: getConnectionString(),
-    maxUses: 1,
-  });
-  return new PrismaClient({ adapter });
-});
+// One client per request. On Workers, the request's ExecutionContext (`ctx`)
+// is a fresh object for every request, so keying a WeakMap on it gives each
+// request its own client, shared by all of that request's queries, and lets
+// the client be garbage-collected when the request ends.
+//
+// This replaces React `cache()`, which only memoizes during a React render:
+// inside API route handlers it did nothing, so every `db.x` access built a
+// brand-new PrismaClient (and WASM query engine) that was never released.
+// Those piled up until the isolate ran out of memory and Cloudflare started
+// cancelling requests, which surfaced as intermittent 500s/503s on every page.
+const perRequest = new WeakMap<object, PrismaClient>();
+let localClient: PrismaClient | undefined;
+
+function getDb(): PrismaClient {
+  let ctx: object | undefined;
+  let hyperdrive: string | undefined;
+  try {
+    const cf = getCloudflareContext();
+    ctx = cf.ctx as unknown as object;
+    hyperdrive = (cf.env as unknown as { HYPERDRIVE?: { connectionString: string } }).HYPERDRIVE?.connectionString;
+  } catch {
+    // Not inside a Cloudflare request (e.g. local `next dev`): one shared client.
+  }
+
+  if (!ctx || !hyperdrive) {
+    localClient ??= createClient(process.env.DATABASE_URL!);
+    return localClient;
+  }
+
+  let client = perRequest.get(ctx);
+  if (!client) {
+    client = createClient(hyperdrive);
+    perRequest.set(ctx, client);
+  }
+  return client;
+}
 
 export const db = new Proxy({} as PrismaClient, {
   get(_target, prop) {
     const client = getDb();
-    return Reflect.get(client as object, prop, client);
+    const value = Reflect.get(client as object, prop, client);
+    return typeof value === "function" ? value.bind(client) : value;
   },
 });
