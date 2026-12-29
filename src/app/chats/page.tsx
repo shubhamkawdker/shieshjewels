@@ -1,9 +1,92 @@
 "use client";
-import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { call } from "@/lib/client";
 import { Avatar, clock, day, money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
+
+function NewConversation({ user, onClose, onCreated }: { user: any; onClose: () => void; onCreated: (id: number) => void }) {
+  const [title, setTitle] = useState("");
+  const [customerCompany, setCustomerCompany] = useState("");
+  const [people, setPeople] = useState("1");
+  const [phoneNumbers, setPhoneNumbers] = useState("");
+  const [team, setTeam] = useState<any[]>([]);
+  const [ownerId, setOwnerId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (user.role === "ADMIN") call("/api/team").then((d) => setTeam(d.team)).catch(() => {});
+  }, [user.role]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    const n = Number(people);
+    if (!title.trim() || !customerCompany.trim()) { setError("Enter a group name and customer company."); return; }
+    if (!Number.isInteger(n) || n < 1 || n > 70) { setError("Number of customer people must be between 1 and 70."); return; }
+    setBusy(true);
+    try {
+      const phoneList = phoneNumbers.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
+      const body: any = { title: title.trim(), customerCompany: customerCompany.trim(), people: n, phoneNumbers: phoneList };
+      if (user.role === "ADMIN" && ownerId) body.ownerId = Number(ownerId);
+      const conv = await call("/api/conversations", body);
+      onCreated(conv.id);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="card stack modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>New conversation</h2>
+        {error && <div className="alert">{error}</div>}
+        <div className="formgrid">
+          <div className="formgroup full">
+            <label>Group name</label>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Shiesh Jewels – Mumbai Retailers" />
+          </div>
+          <div className="formgroup full">
+            <label>Customer company</label>
+            <input value={customerCompany} onChange={(e) => setCustomerCompany(e.target.value)} placeholder="e.g. Raj Jewellers" />
+          </div>
+          <div className="formgroup">
+            <label>Number of customer people</label>
+            <input type="number" min={1} max={70} value={people} onChange={(e) => setPeople(e.target.value)} />
+          </div>
+          {user.role === "ADMIN" && (
+            <div className="formgroup">
+              <label>Owner</label>
+              <select value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+                <option value="">Assign to me</option>
+                {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </div>
+          )}
+          <div className="formgroup full">
+            <label>Phone numbers to invite directly (optional)</label>
+            <textarea
+              rows={3}
+              value={phoneNumbers}
+              onChange={(e) => setPhoneNumbers(e.target.value)}
+              placeholder={"One per line, digits only, e.g.\n919800000001\n919800000002"}
+            />
+            <span className="muted" style={{ fontSize: 12 }}>
+              More than 7 people are split across several WhatsApp groups automatically. Anyone not listed here can join later with the invite link.
+            </span>
+          </div>
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={busy}>{busy ? "Creating…" : "Create"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 function ScheduleFollowUp({ conversationId, defaultOwnerId, onAdded }: { conversationId: number; defaultOwnerId: number; onAdded: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
@@ -66,6 +149,7 @@ function ChatsInner() {
   const [search, setSearch] = useState("");
   const [phone, setPhone] = useState("");
   const [draft, setDraft] = useState("");
+  const [showNew, setShowNew] = useState(false);
   const openRef = useRef<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   openRef.current = openId;
@@ -127,11 +211,23 @@ function ChatsInner() {
 
   return (
     <AppShell active="chats" user={user} title="Communication Inbox" flush>
+      {showNew && (
+        <NewConversation
+          user={user}
+          onClose={() => setShowNew(false)}
+          onCreated={async (id) => {
+            setShowNew(false);
+            await refresh();
+            open(id);
+          }}
+        />
+      )}
       <div className="inbox">
         <aside className="side">
           <div className="side-head stack">
             <div className="row">
               <h2 className="grow">Leads <span className="badge">{list.length}</span></h2>
+              <button className="ghost small" onClick={() => setShowNew(true)}>+ New conversation</button>
               <button className="small" disabled={busy} onClick={() => run(() => call("/api/conversations/sync", {}))}>
                 {busy ? "Syncing…" : "Sync from WhatsApp"}
               </button>
@@ -247,6 +343,15 @@ function ChatsInner() {
                     </form>
                   </div>
                 ))}
+                <button
+                  type="button"
+                  className="ghost small"
+                  style={{ flex: "none", alignSelf: "center", whiteSpace: "nowrap" }}
+                  disabled={busy}
+                  onClick={() => run(() => call(`/api/conversations/${chat.id}/groups`, {}))}
+                >
+                  + Add another WhatsApp group
+                </button>
               </div>
 
               <div className="messages">
