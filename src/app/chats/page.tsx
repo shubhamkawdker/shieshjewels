@@ -150,6 +150,7 @@ function ChatsInner() {
   const [phone, setPhone] = useState("");
   const [draft, setDraft] = useState("");
   const [showNew, setShowNew] = useState(false);
+  const [team, setTeam] = useState<any[]>([]);
   const openRef = useRef<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   openRef.current = openId;
@@ -175,6 +176,10 @@ function ChatsInner() {
   useEffect(() => {
     bottom.current?.scrollIntoView();
   }, [chat?.id, chat?.messages.length]);
+
+  useEffect(() => {
+    if (user?.role === "ADMIN") call("/api/team").then((d) => setTeam(d.team)).catch(() => {});
+  }, [user?.role]);
 
   async function run(action: () => Promise<unknown>) {
     setError("");
@@ -427,7 +432,17 @@ function ChatsInner() {
             </div>
             <div className="detailrow">
               <label>Assigned owner</label>
-              <strong>{chat.owner.name}</strong>
+              {user.role === "ADMIN" ? (
+                <select
+                  value={chat.ownerId}
+                  disabled={busy}
+                  onChange={(e) => run(() => call(`/api/conversations/${chat.id}`, { ownerId: Number(e.target.value) }, "PATCH"))}
+                >
+                  {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              ) : (
+                <strong>{chat.owner.name}</strong>
+              )}
             </div>
             <div className="detailrow">
               <label>Linked company</label>

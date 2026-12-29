@@ -34,8 +34,8 @@ export const PATCH = (req: Request, { params }: Ctx) =>
   api(async () => {
     const user = await requireUser();
     const { id } = await requireConversation(user, (await params).id);
-    const { relayReplies, status, estimatedValue } = await req.json();
-    const data: { relayReplies?: boolean; status?: LeadStatus; estimatedValue?: number } = {};
+    const { relayReplies, status, estimatedValue, ownerId } = await req.json();
+    const data: { relayReplies?: boolean; status?: LeadStatus; estimatedValue?: number; ownerId?: number } = {};
     if (relayReplies !== undefined) {
       if (typeof relayReplies !== "boolean") throw new HttpError(400, "relayReplies must be true or false");
       data.relayReplies = relayReplies;
@@ -48,6 +48,12 @@ export const PATCH = (req: Request, { params }: Ctx) =>
       const v = Number(estimatedValue);
       if (!Number.isFinite(v) || v < 0) throw new HttpError(400, "estimatedValue must be a non-negative number");
       data.estimatedValue = Math.round(v);
+    }
+    if (ownerId !== undefined) {
+      if (user.role !== "ADMIN") throw new HttpError(403, "Only an admin can reassign a chat's owner");
+      const owner = await db.user.findUnique({ where: { id: Number(ownerId) } });
+      if (!owner || !["ADMIN", "SALES"].includes(owner.role)) throw new HttpError(400, "Unknown salesperson");
+      data.ownerId = owner.id;
     }
     await db.conversation.update({ where: { id }, data });
   });
