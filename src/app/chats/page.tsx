@@ -290,6 +290,7 @@ function ChatsInner() {
                 )}
               </div>
 
+              {!chat.customerWaId && (
               <div className="groups">
                 {chat.groups.map((g: any) => (
                   <div key={g.id} className="group-card">
@@ -353,6 +354,7 @@ function ChatsInner() {
                   + Add another WhatsApp group
                 </button>
               </div>
+              )}
 
               <div className="messages">
                 {!chat.messages.length && <div className="empty">No messages yet.</div>}
