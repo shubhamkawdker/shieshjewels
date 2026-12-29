@@ -1,15 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { call } from "@/lib/client";
-import { Avatar, day } from "../ui";
+import { Avatar, day, STATUSES, STATUS_LABEL, OPEN_STATUSES } from "../ui";
 import { AppShell } from "../shell";
 
-const STATUS_LABEL: Record<string, string> = { NEW: "New", CONTACTED: "Contacted", QUALIFIED: "Qualified", WON: "Won", LOST: "Lost" };
-const STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST"];
-const OPEN_STATUSES = new Set(["NEW", "CONTACTED", "QUALIFIED"]);
-
-function isDueToday(iso: string | null) {
-  if (!iso) return false;
+function isDueToday(iso: string) {
   const endOfToday = new Date();
   endOfToday.setHours(23, 59, 59, 999);
   return new Date(iso) <= endOfToday;
@@ -18,11 +13,14 @@ function isDueToday(iso: string | null) {
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
   const [list, setList] = useState<any[]>([]);
+  const [followups, setFollowups] = useState<any[]>([]);
 
   useEffect(() => {
     const tick = () => call("/api/conversations").then((d) => { setUser(d.user); setList(d.conversations); }).catch(() => {});
+    const tickFollowups = () => call("/api/followups").then((d) => setFollowups(d.followups)).catch(() => {});
     tick();
-    const timer = setInterval(tick, 10000);
+    tickFollowups();
+    const timer = setInterval(() => { tick(); tickFollowups(); }, 10000);
     return () => clearInterval(timer);
   }, []);
 
@@ -31,7 +29,7 @@ export default function Dashboard() {
   const totalLeads = list.length;
   const openConversations = list.filter((c) => OPEN_STATUSES.has(c.status)).length;
   const messagesCaptured = list.reduce((sum, c) => sum + c.messageCount, 0);
-  const followUpsDue = list.filter((c) => !["WON", "LOST"].includes(c.status) && isDueToday(c.followUpAt)).length;
+  const followUpsDue = followups.filter((f) => !["WON", "LOST"].includes(f.conversation.status) && isDueToday(f.dueAt)).length;
   const recent = list.slice(0, 5);
   const pipeline = STATUSES.map((s) => ({ status: s, count: list.filter((c) => c.status === s).length }));
   const maxPipeline = Math.max(1, ...pipeline.map((p) => p.count));

@@ -1,10 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { call } from "@/lib/client";
-import { Avatar, day } from "../ui";
+import { Avatar, day, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
-
-const STATUS_LABEL: Record<string, string> = { NEW: "New", CONTACTED: "Contacted", QUALIFIED: "Qualified", WON: "Won", LOST: "Lost" };
 
 function AddRepForm({ onAdded }: { onAdded: () => Promise<void> }) {
   const [open, setOpen] = useState(false);

@@ -20,8 +20,9 @@ enum Direction {
 
 enum LeadStatus {
   NEW
-  CONTACTED
   QUALIFIED
+  PROPOSAL
+  FOLLOWUP
   WON
   LOST
 }
@@ -34,25 +35,39 @@ model User {
   role          Role           @default(SALES)
   conversations Conversation[]
   messages      Message[]
+  followups     Followup[]
   createdAt     DateTime       @default(now())
 }
 
 // One chat as our app shows it. It can span several linked WhatsApp groups.
 model Conversation {
-  id              Int       @id @default(autoincrement())
+  id              Int        @id @default(autoincrement())
   title           String
   customerCompany String
   ownerId         Int
-  owner           User      @relation(fields: [ownerId], references: [id])
-  relayReplies    Boolean   @default(false)
+  owner           User       @relation(fields: [ownerId], references: [id])
+  relayReplies    Boolean    @default(false)
   // Set when this conversation is a direct 1:1 chat with a customer (as opposed to a WhatsApp group).
-  customerWaId    String?   @unique
+  customerWaId    String?    @unique
   status          LeadStatus @default(NEW)
-  followUpAt      DateTime?
+  estimatedValue  Int        @default(0)
   groups          WaGroup[]
   messages        Message[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @default(now())
+  followups       Followup[]
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @default(now())
+}
+
+// A dated commitment to follow up with a lead. A lead can have several over time.
+model Followup {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  ownerId        Int
+  owner          User         @relation(fields: [ownerId], references: [id])
+  dueAt          DateTime
+  note           String
+  createdAt      DateTime     @default(now())
 }
 
 model WaGroup {

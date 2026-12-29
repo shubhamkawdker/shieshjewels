@@ -2,8 +2,49 @@
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { call } from "@/lib/client";
-import { Avatar, clock, day } from "../ui";
+import { Avatar, clock, day, money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
+
+function ScheduleFollowUp({ conversationId, defaultOwnerId, onAdded }: { conversationId: number; defaultOwnerId: number; onAdded: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [dueAt, setDueAt] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!open) return <button type="button" className="secondary" style={{ width: "100%" }} onClick={() => setOpen(true)}>+ Schedule follow-up</button>;
+
+  return (
+    <form
+      className="stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!dueAt || !note.trim()) { setError("Enter a date and a note."); return; }
+        setBusy(true);
+        setError("");
+        try {
+          await call("/api/followups", { conversationId, dueAt, note: note.trim(), ownerId: defaultOwnerId });
+          await onAdded();
+          setOpen(false);
+          setDueAt("");
+          setNote("");
+        } catch (err: any) {
+          setError(err.message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {error && <div className="alert">{error}</div>}
+      <input type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
+      <input placeholder="Follow-up note" value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="row">
+        <button type="button" className="ghost small" onClick={() => setOpen(false)}>Cancel</button>
+        <button type="submit" className="small" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+    </form>
+  );
+}
 
 export default function Chats() {
   return (
@@ -140,8 +181,8 @@ function ChatsInner() {
                   disabled={busy}
                   onChange={(e) => run(() => call(`/api/conversations/${chat.id}`, { status: e.target.value }, "PATCH"))}
                 >
-                  {["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST"].map((s) => (
-                    <option key={s} value={s}>{s}</option>
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>{STATUS_LABEL[s]}</option>
                   ))}
                 </select>
                 {chat.groups.length > 1 && (
@@ -255,7 +296,81 @@ function ChatsInner() {
             </>
           )}
         </main>
+
+        {chat && (
+          <aside className="details">
+            <h3>Conversation details</h3>
+            <div className="detailrow">
+              <label>Customer / group</label>
+              <strong>{chat.title}</strong>
+            </div>
+            <div className="detailrow">
+              <label>Type</label>
+              <strong>{chat.customerWaId ? "Individual chat" : "WhatsApp group"}</strong>
+            </div>
+            <div className="detailrow">
+              <label>Assigned owner</label>
+              <strong>{chat.owner.name}</strong>
+            </div>
+            <div className="detailrow">
+              <label>Linked company</label>
+              <strong>{chat.customerCompany || "Not linked"}</strong>
+            </div>
+            <div className="detailrow">
+              <label>Estimated value</label>
+              <ValueField
+                value={chat.estimatedValue}
+                onSave={(v) => run(() => call(`/api/conversations/${chat.id}`, { estimatedValue: v }, "PATCH"))}
+              />
+            </div>
+
+            <ScheduleFollowUp conversationId={chat.id} defaultOwnerId={chat.ownerId} onAdded={refresh} />
+
+            {chat.followups.length > 0 && (
+              <div className="detailrow" style={{ borderBottom: 0 }}>
+                <label>Follow-ups</label>
+                <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+                  {chat.followups.map((f: any) => (
+                    <div key={f.id} className="followup-item">
+                      <span className="muted">{day(f.dueAt)}</span>
+                      <span className="truncate">{f.note}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
       </div>
     </AppShell>
+  );
+}
+
+function ValueField({ value, onSave }: { value: number; onSave: (value: number) => Promise<unknown> }) {
+  const [text, setText] = useState(String(value));
+  const [busy, setBusy] = useState(false);
+  const dirty = Number(text) !== value && text.trim() !== "";
+
+  return (
+    <div className="value-field" title={money(value)}>
+      <span className="muted">₹</span>
+      <input
+        type="number"
+        min={0}
+        className="value-input"
+        value={text}
+        disabled={busy}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={async () => {
+          if (!dirty) return;
+          setBusy(true);
+          try {
+            await onSave(Number(text));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    </div>
   );
 }

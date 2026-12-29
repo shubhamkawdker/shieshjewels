@@ -26,3 +26,15 @@ export function Brand() {
 
 export const clock = (d: string) => new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 export const day = (d: string) => new Date(d).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+export const money = (n: number) => "\u20b9" + Number(n || 0).toLocaleString("en-IN");
+
+export const STATUSES = ["NEW", "QUALIFIED", "PROPOSAL", "FOLLOWUP", "WON", "LOST"] as const;
+export const STATUS_LABEL: Record<string, string> = {
+  NEW: "New",
+  QUALIFIED: "Qualified",
+  PROPOSAL: "Proposal",
+  FOLLOWUP: "Follow-up",
+  WON: "Won",
+  LOST: "Lost",
+};
+export const OPEN_STATUSES = new Set(["NEW", "QUALIFIED", "PROPOSAL", "FOLLOWUP"]);

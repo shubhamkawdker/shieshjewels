@@ -1,10 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { call } from "@/lib/client";
+import { money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
-
-const STATUS_LABEL: Record<string, string> = { NEW: "New", CONTACTED: "Contacted", QUALIFIED: "Qualified", WON: "Won", LOST: "Lost" };
-const STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST"];
 
 export default function Reports() {
   const [user, setUser] = useState<any>(null);
@@ -46,6 +44,16 @@ export default function Reports() {
           <span className="stat-value">{data.conversion.rate === null ? "—" : `${Math.round(data.conversion.rate * 100)}%`}</span>
           <span className="stat-hint">Of closed leads</span>
         </div>
+        <div className="stat-card">
+          <span className="stat-label">Pipeline value</span>
+          <span className="stat-value">{money(data.pipelineValue)}</span>
+          <span className="stat-hint">Sum of estimated deal value</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Group conversations</span>
+          <span className="stat-value">{data.groupConversations}</span>
+          <span className="stat-hint">Of your conversations</span>
+        </div>
       </div>
 
       <div className="panel-grid">
@@ -71,6 +79,33 @@ export default function Reports() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="panel-head"><h2>Representative activity</h2></div>
+        <table className="lead-table">
+          <thead>
+            <tr>
+              <th>Representative</th>
+              <th>Leads</th>
+              <th>Messages captured</th>
+              <th>Pipeline value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.activityByRep.map((r: any) => (
+              <tr key={r.userId}>
+                <td>{r.name}</td>
+                <td>{r.leads}</td>
+                <td>{r.messages}</td>
+                <td>{money(r.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted" style={{ fontSize: 11, marginTop: 10 }}>
+          Metrics are calculated from your own records, not Meta delivery or read receipts.
+        </p>
       </div>
     </AppShell>
   );

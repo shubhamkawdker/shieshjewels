@@ -4,7 +4,7 @@ import { api, HttpError, requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { isRealConversation } from "@/lib/leads";
 
-const STATUSES: LeadStatus[] = ["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST"];
+const STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "PROPOSAL", "FOLLOWUP", "WON", "LOST"];
 
 export const GET = () =>
   api(async () => {
