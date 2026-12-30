@@ -11,6 +11,7 @@
   "vars": {
     "COOKIE_SECURE": "true",
     "WHATSAPP_MODE": "live",
+    "WHATSAPP_GROUPS_MODE": "shared",
     "WHATSAPP_PHONE_NUMBER_ID": "1167770049747815"
   },
   "observability": {
