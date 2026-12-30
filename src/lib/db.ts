@@ -65,7 +65,10 @@ class RequestScopedPool extends pg.Pool {
 }
 
 function createClient(pool: pg.Pool): PrismaClient {
-  const client: PrismaClient = withSafety(new PrismaClient({ adapter: new PrismaPg(pool) }), () => {
+  const client: PrismaClient = withSafety(new PrismaClient({
+    // The demo keeps its tables in their own schema, apart from the earlier real contacts in "public" (DATABASE_SCHEMA in wrangler.jsonc).
+    adapter: new PrismaPg(pool, { schema: process.env.DATABASE_SCHEMA || undefined }),
+  }), () => {
     if (shared === client) shared = undefined;
   });
   return client;
