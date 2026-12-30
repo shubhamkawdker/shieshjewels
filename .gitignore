@@ -8,3 +8,10 @@ node_modules/
 *.tsbuildinfo
 npm-debug.log*
 .DS_Store
+
+# Handover drafts contain login passwords
+handover/
+
+# Test-number demo: keys and local database
+demo/.env
+demo/data/

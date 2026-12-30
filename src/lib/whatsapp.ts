@@ -2,8 +2,26 @@
 // NOTE: these shapes come from third-party documentation and have NOT been verified
 // against a real Official Business Account yet.
 import { randomUUID } from "node:crypto";
+import { isSharedChat, newInviteLink, SHARED_PREFIX } from "./shared";
 
 export const isLive = () => process.env.WHATSAPP_MODE === "live";
+
+/** New groups are shared chats (see shared.ts) instead of real WhatsApp groups. */
+export const groupsShared = () => process.env.WHATSAPP_GROUPS_MODE === "shared";
+
+// Indian numbers are often typed without the country code; assume 91 for a bare 10-digit number.
+export function normalizeWaId(raw: string) {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+/** What is wrong with a normalized number, or null. An Indian number is always 91 plus 10 digits, so a missed digit is caught here. */
+export function phoneProblem(waId: string): string | null {
+  if (!/^\d{7,15}$/.test(waId)) return `"${waId}" is not a valid phone number. Use digits only, with country code`;
+  if (waId.startsWith("91") && waId.length !== 12) return `${waId} has ${waId.length - 2} digits after 91, but Indian numbers have 10. Please check it`;
+  return null;
+}
 
 export type CreatedGroup = { waGroupId?: string; requestId?: string; inviteLink?: string };
 
@@ -29,7 +47,17 @@ async function graph(path: string, body?: object, method?: string) {
   return json;
 }
 
+/** Our own number as customers dial it, digits only. */
+async function businessNumber(): Promise<string> {
+  if (!isLive()) return "15550000000";
+  const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}?fields=display_phone_number`);
+  return String(res.display_phone_number).replace(/\D/g, "");
+}
+
 export async function createGroup(subject: string): Promise<CreatedGroup> {
+  if (groupsShared()) {
+    return { waGroupId: `${SHARED_PREFIX}${randomUUID()}`, inviteLink: newInviteLink(await businessNumber(), subject) };
+  }
   if (!isLive()) {
     const id = randomUUID().replace(/-/g, "").slice(0, 18);
     return { waGroupId: `${id}@g.us`, inviteLink: `https://chat.whatsapp.com/TEST${id}` };
@@ -49,7 +77,7 @@ export async function createGroup(subject: string): Promise<CreatedGroup> {
 /** Adds customers directly to a group by phone number, instead of waiting for them to tap the invite link. */
 export async function addParticipants(waGroupId: string, waIds: string[]): Promise<string[]> {
   if (!waIds.length) return [];
-  if (!isLive()) return waIds;
+  if (!isLive() || isSharedChat(waGroupId)) return waIds;
   await graph(`${waGroupId}/participants`, {
     messaging_product: "whatsapp",
     participants: waIds.map((wa_id) => ({ wa_id })),
@@ -61,7 +89,7 @@ export type RemoteGroup = { id: string; subject: string };
 
 /** Groups that already exist on WhatsApp for this business number, e.g. created directly in the app. */
 export async function listGroups(): Promise<RemoteGroup[]> {
-  if (!isLive()) return [];
+  if (!isLive() || groupsShared()) return [];
   const groups: RemoteGroup[] = [];
   let after: string | undefined;
   do {
@@ -76,7 +104,7 @@ export async function listGroups(): Promise<RemoteGroup[]> {
 
 /** Dissolves the group on WhatsApp itself, removing every participant including the business. */
 export async function deleteGroup(waGroupId: string): Promise<void> {
-  if (!isLive()) return;
+  if (!isLive() || isSharedChat(waGroupId)) return;
   await graph(waGroupId, undefined, "DELETE");
 }
 
@@ -92,6 +120,21 @@ export async function sendGroupText(waGroupId: string, text: string): Promise<st
   const id = res.messages?.[0]?.id;
   if (!id) throw new Error("WhatsApp did not return a message id");
   return id;
+}
+
+/** Asks a customer to tap one of up to 10 options; the tapped option's id comes back in the webhook. */
+export async function sendChoice(waId: string, question: string, options: { id: string; title: string }[]): Promise<void> {
+  if (!isLive()) return;
+  // WhatsApp allows at most 3 buttons (20 characters each); more options need a list (24 characters).
+  const interactive = options.length <= 3
+    ? { type: "button", action: { buttons: options.map((o) => ({ type: "reply", reply: { id: o.id, title: o.title.slice(0, 20) } })) } }
+    : { type: "list", action: { button: "Choose a chat", sections: [{ title: "Chats", rows: options.map((o) => ({ id: o.id, title: o.title.slice(0, 24) })) }] } };
+  await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/messages`, {
+    messaging_product: "whatsapp",
+    to: waId,
+    type: "interactive",
+    interactive: { ...interactive, body: { text: question } },
+  });
 }
 
 export type NumberStatus = { onBusinessApp: boolean; platform: string | null };

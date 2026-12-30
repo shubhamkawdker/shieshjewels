@@ -2,10 +2,11 @@
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { call, poll } from "@/lib/client";
+import { isSharedChat } from "@/lib/shared";
 import { Avatar, clock, day, money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
 
-function NewConversation({ user, onClose, onCreated }: { user: any; onClose: () => void; onCreated: (id: number) => void }) {
+function NewConversation({ user, shared, onClose, onCreated }: { user: any; shared: boolean; onClose: () => void; onCreated: (id: number) => void }) {
   const [title, setTitle] = useState("");
   const [customerCompany, setCustomerCompany] = useState("");
   const [people, setPeople] = useState("1");
@@ -75,7 +76,9 @@ function NewConversation({ user, onClose, onCreated }: { user: any; onClose: () 
               placeholder={"One per line, digits only, e.g.\n919800000001\n919800000002"}
             />
             <span className="muted" style={{ fontSize: 12 }}>
-              More than 7 people are split across several WhatsApp groups automatically. Anyone not listed here can join later with the invite link.
+              {shared
+                ? "Shared chat: each person must agree to it, and must have messaged our number in the last 24 hours. You can add more people later. More than 7 are split across several chats."
+                : "More than 7 people are split across several WhatsApp groups automatically. Anyone not listed here can join later with the invite link."}
             </span>
           </div>
         </div>
@@ -140,6 +143,7 @@ export default function Chats() {
 function ChatsInner() {
   const openLeadId = useSearchParams().get("id");
   const [user, setUser] = useState<any>(null);
+  const [groupsShared, setGroupsShared] = useState(false);
   const [list, setList] = useState<any[]>([]);
   const [openId, setOpenId] = useState<number | null>(openLeadId ? Number(openLeadId) : null);
   const [chat, setChat] = useState<any>(null);
@@ -158,6 +162,7 @@ function ChatsInner() {
   const refresh = useCallback(async () => {
     const data = await call("/api/conversations");
     setUser(data.user);
+    setGroupsShared(data.groupsShared);
     setList(data.conversations);
     const id = openRef.current;
     if (!id) return;
@@ -214,6 +219,7 @@ function ChatsInner() {
       {showNew && (
         <NewConversation
           user={user}
+          shared={groupsShared}
           onClose={() => setShowNew(false)}
           onCreated={async (id) => {
             setShowNew(false);
@@ -294,7 +300,7 @@ function ChatsInner() {
               <div className="groups">
                 {chat.groups.map((g: any) => {
                   const deleteGroup = () => {
-                    if (!window.confirm(`Delete "${g.name}"? ${g.waGroupId ? "This removes the group from WhatsApp itself, for every participant." : "This removes the failed attempt."}`)) return;
+                    if (!window.confirm(`Delete "${g.name}"? ${isSharedChat(g.waGroupId) ? "Members will no longer receive each other's messages." : g.waGroupId ? "This removes the group from WhatsApp itself, for every participant." : "This removes the failed attempt."}`)) return;
                     if (chat.groups.length === 1) {
                       openRef.current = null; // last group: the whole chat disappears, stop refreshing it
                       setOpenId(null);
@@ -306,6 +312,7 @@ function ChatsInner() {
                     <div key={g.id} className="group-card">
                       <div className="row" style={{ flexWrap: "nowrap" }}>
                         <strong className="grow truncate">{g.name}</strong>
+                        {isSharedChat(g.waGroupId) && <span className="badge warn">Shared chat</span>}
                         {g.waGroupId && <span className="badge">{g.participants.length}/7 joined</span>}
                         {g.error && <span className="badge warn">Failed</span>}
                         {!g.waGroupId && !g.error && <span className="badge warn">Creating…</span>}
@@ -321,14 +328,40 @@ function ChatsInner() {
                       )}
                       {g.waGroupId && (
                         <>
-                          <div className="muted truncate" title={g.participants.map((p: any) => p.name || p.waId).join(", ")}>
-                            {g.participants.map((p: any) => p.name || p.waId).join(", ") || "Waiting for customers to join"}
-                          </div>
+                          {isSharedChat(g.waGroupId) && g.participants.length > 0 ? (
+                            <div className="row" style={{ gap: 6 }}>
+                              {g.participants.map((p: any) => (
+                                <span key={p.id} className="badge" title={p.waId}>
+                                  {p.name || p.waId}{" "}
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${p.name || p.waId}`}
+                                    title="Remove from this chat"
+                                    disabled={busy}
+                                    style={{ all: "unset", cursor: "pointer", padding: "0 2px" }}
+                                    onClick={() => {
+                                      if (!window.confirm(`Remove ${p.name || p.waId} from "${g.name}"? They will stop receiving its messages and can't rejoin with the invite link.`)) return;
+                                      run(() => call(`/api/conversations/${chat.id}/groups/${g.id}/participants`, { waId: p.waId }, "DELETE"));
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="muted truncate" title={g.participants.map((p: any) => p.name || p.waId).join(", ")}>
+                              {g.participants.map((p: any) => p.name || p.waId).join(", ") || "Waiting for customers to join"}
+                            </div>
+                          )}
                           {g.inviteLink && (
                             <div className="row" style={{ flexWrap: "nowrap" }}>
                               <span className="muted grow truncate" title={g.inviteLink}>{g.inviteLink}</span>
                               <button type="button" className="ghost small" onClick={() => copy(g.inviteLink)}>{copied === g.inviteLink ? "Copied ✓" : "Copy link"}</button>
                             </div>
+                          )}
+                          {isSharedChat(g.waGroupId) && g.inviteLink && (
+                            <div className="muted">Invite link: members can forward it to add people.</div>
                           )}
                           {g.inviteLink?.includes("/TEST") && <span><span className="badge warn">Test link · will not open in WhatsApp</span></span>}
                           <form
@@ -361,7 +394,7 @@ function ChatsInner() {
                   disabled={busy}
                   onClick={() => run(() => call(`/api/conversations/${chat.id}/groups`, {}))}
                 >
-                  + Add another WhatsApp group
+                  {groupsShared ? "+ Add another shared chat" : "+ Add another WhatsApp group"}
                 </button>
               </div>
               )}
@@ -383,7 +416,7 @@ function ChatsInner() {
                         <div className="stamp">{clock(m.createdAt)}</div>
                         {failed.length > 0 && (
                           <div className="alert">
-                            {chat.groups.length ? `Not sent to ${failed.length} group(s): ${failed[0].error}` : `Not sent: ${failed[0].error}`}
+                            {chat.groups.length ? `Not sent to ${failed.length} ${chat.groups.some((g: any) => isSharedChat(g.waGroupId)) ? "person(s)" : "group(s)"}: ${failed[0].error}` : `Not sent: ${failed[0].error}`}
                           </div>
                         )}
                       </div>
@@ -423,7 +456,7 @@ function ChatsInner() {
             </div>
             <div className="detailrow">
               <label>Type</label>
-              <strong>{chat.customerWaId ? "Individual chat" : "WhatsApp group"}</strong>
+              <strong>{chat.customerWaId ? "Individual chat" : chat.groups.some((g: any) => isSharedChat(g.waGroupId)) ? "Shared chat (not a WhatsApp group)" : "WhatsApp group"}</strong>
             </div>
             <div className="detailrow">
               <label>Assigned owner</label>

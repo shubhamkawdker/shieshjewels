@@ -2,6 +2,7 @@ import { api, HttpError, requireUser, visibleTo } from "@/lib/access";
 import { db } from "@/lib/db";
 import { addGroup, CUSTOMERS_PER_GROUP } from "@/lib/inbox";
 import { isRealConversation } from "@/lib/leads";
+import { groupsShared, normalizeWaId, phoneProblem } from "@/lib/whatsapp";
 
 export const GET = () =>
   api(async () => {
@@ -21,7 +22,7 @@ export const GET = () =>
       messageCount: _count.messages,
       lastMessage: messages[0] ?? null,
     }));
-    return { user, conversations };
+    return { user, conversations, groupsShared: groupsShared() };
   });
 
 export const POST = (req: Request) =>
@@ -38,10 +39,9 @@ export const POST = (req: Request) =>
       throw new HttpError(400, "Number of customer people must be between 1 and 70");
     }
     const rawPhoneNumbers: unknown[] = Array.isArray(input.phoneNumbers) ? input.phoneNumbers : [];
-    const phoneNumbers: string[] = [...new Set(rawPhoneNumbers.map((p) => String(p).trim()).filter(Boolean))];
-    if (!phoneNumbers.every((p) => /^\d{7,15}$/.test(p))) {
-      throw new HttpError(400, "Phone numbers must be digits only, e.g. 919800000001");
-    }
+    const phoneNumbers: string[] = [...new Set(rawPhoneNumbers.map((p) => normalizeWaId(String(p))).filter(Boolean))];
+    const badNumber = phoneNumbers.map(phoneProblem).find(Boolean);
+    if (badNumber) throw new HttpError(400, badNumber);
     if (phoneNumbers.length > people) {
       throw new HttpError(400, "You listed more phone numbers than the number of customer people");
     }

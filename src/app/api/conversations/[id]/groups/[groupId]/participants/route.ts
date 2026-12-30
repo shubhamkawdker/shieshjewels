@@ -1,15 +1,10 @@
 import { api, HttpError, requireConversation, requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
-import { addParticipants } from "@/lib/whatsapp";
+import { sharedChatProblem, welcomeToSharedChat } from "@/lib/inbox";
+import { isSharedChat } from "@/lib/shared";
+import { addParticipants, normalizeWaId, phoneProblem } from "@/lib/whatsapp";
 
 type Ctx = { params: Promise<{ id: string; groupId: string }> };
-
-// Indian numbers are often typed without the country code; assume 91 for a bare 10-digit number.
-function normalizeWaId(raw: string) {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 10) return `91${digits}`;
-  return digits;
-}
 
 export const POST = (req: Request, { params }: Ctx) =>
   api(async () => {
@@ -23,7 +18,12 @@ export const POST = (req: Request, { params }: Ctx) =>
 
     const { phone } = await req.json();
     const waId = normalizeWaId(String(phone || ""));
-    if (waId.length < 10) throw new HttpError(400, "Enter a valid phone number");
+    const badNumber = phoneProblem(waId);
+    if (badNumber) throw new HttpError(400, badNumber);
+
+    const shared = isSharedChat(group.waGroupId);
+    const problem = shared ? await sharedChatProblem(group.id, [waId]) : null;
+    if (problem) throw new HttpError(409, problem);
 
     await addParticipants(group.waGroupId!, [waId]).catch((e) => {
       throw new HttpError(502, e instanceof Error ? e.message : String(e));
@@ -34,4 +34,22 @@ export const POST = (req: Request, { params }: Ctx) =>
       create: { groupId: group.id, waId },
       update: { leftAt: null },
     });
+    if (shared) await welcomeToSharedChat(group.id, [waId]);
+  });
+
+/** Removes someone from a shared chat. They can't rejoin with the invite link, but can be added again here. */
+export const DELETE = (req: Request, { params }: Ctx) =>
+  api(async () => {
+    const user = await requireUser();
+    const { id, groupId } = await params;
+    const { id: conversationId } = await requireConversation(user, id);
+    const group = await db.waGroup.findFirst({ where: { id: Number(groupId) || 0, conversationId } });
+    if (!group) throw new HttpError(404, "Group not found");
+    if (!isSharedChat(group.waGroupId)) throw new HttpError(400, "People can only be removed from shared chats");
+    const { waId } = await req.json();
+    const removed = await db.participant.updateMany({
+      where: { groupId: group.id, waId: String(waId), leftAt: null },
+      data: { leftAt: new Date() },
+    });
+    if (!removed.count) throw new HttpError(404, "This person is not in the chat");
   });
