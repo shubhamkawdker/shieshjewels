@@ -2,6 +2,7 @@
 //   node scripts/connect-number.mjs check      read-only: do the keys work, and what state is the number in?
 //   node scripts/connect-number.mjs activate   register the number, using WHATSAPP_PIN as its two-step PIN
 //   node scripts/connect-number.mjs webhook    after the live site has the new keys: point Meta's events at it
+//   node scripts/connect-number.mjs webhook https://<tunnel>   point them at a local copy instead, for testing
 import fs from "node:fs";
 
 const PHONE_NUMBER_ID = "1564449356750314";
@@ -45,12 +46,13 @@ if (command === "check") {
   await graph(`${PHONE_NUMBER_ID}/register`, { body: { messaging_product: "whatsapp", pin } });
   console.log("The number is active on the Cloud API.");
 } else if (command === "webhook") {
+  const target = process.argv[3] ? new URL("/api/webhook", process.argv[3]).href : CALLBACK;
   await graph(`${key("META_APP_ID")}/subscriptions`, {
     token: appToken(),
-    body: { object: "whatsapp_business_account", callback_url: CALLBACK, verify_token: key("WHATSAPP_VERIFY_TOKEN"), fields: "messages" },
+    body: { object: "whatsapp_business_account", callback_url: target, verify_token: key("WHATSAPP_VERIFY_TOKEN"), fields: "messages" },
   });
   await graph(`${WABA_ID}/subscribed_apps`, { body: {} });
-  console.log("The number's messages now go to the live site.");
+  console.log(`The number's messages now go to ${target}`);
 } else {
   stop("Use: check, activate or webhook");
 }

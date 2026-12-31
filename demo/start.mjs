@@ -1,5 +1,6 @@
 // Runs the app on the TEST number with its own local database (demo/data). The live site,
 // its database and the real number are not involved.
+// `node start.mjs number` uses the Galaxy Weblinks number (keys in ../.env.number) and a separate local database instead.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,6 +12,10 @@ const APP_PORT = 3200;
 const WEBHOOK_PORT = 3201;
 const DB_PORT = 54330;
 
+const galaxy = process.argv[2] === "number";
+const DB_NAME = galaxy ? "galaxy" : "demo";
+// Loaded first: keys already set are not replaced by demo/.env.
+if (galaxy) process.loadEnvFile(path.join(DIR, "..", ".env.number"));
 readKeys(["WHATSAPP_VERIFY_TOKEN", "SESSION_SECRET", "SEED_PASSWORD"]);
 if (!process.env.WHATSAPP_ACCESS_TOKEN || !process.env.WHATSAPP_APP_SECRET) {
   console.warn("WARNING: Meta keys are missing in demo/.env. The app opens, but no message can be sent or received.");
@@ -21,19 +26,20 @@ const fresh = !fs.existsSync(data);
 const pg = new EmbeddedPostgres({ databaseDir: data, user: "postgres", password: "local", port: DB_PORT, persistent: true, onLog: () => {} });
 if (fresh) await pg.initialise();
 await pg.start();
-if (fresh) {
+const admin = pg.getPgClient();
+await admin.connect();
+if (!(await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [DB_NAME])).rowCount) {
   // Explicit UTF8: on Windows the default character set cannot store emoji or Hindi.
-  const client = pg.getPgClient();
-  await client.connect();
-  await client.query("CREATE DATABASE demo ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0");
-  await client.end();
+  await admin.query(`CREATE DATABASE ${DB_NAME} ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`);
 }
+await admin.end();
 
-const url = `postgresql://postgres:local@127.0.0.1:${DB_PORT}/demo`;
+const url = `postgresql://postgres:local@127.0.0.1:${DB_PORT}/${DB_NAME}`;
 const env = {
   ...process.env, // set here, these win over the project's own .env
   DATABASE_URL: url, DIRECT_URL: url, COOKIE_SECURE: "false",
   WHATSAPP_MODE: "live", WHATSAPP_GROUPS_MODE: "shared", WHATSAPP_PHONE_NUMBER_ID: TEST_PHONE_NUMBER_ID,
+  ...(galaxy && { WHATSAPP_PHONE_NUMBER_ID: "1564449356750314", WHATSAPP_TEMPLATE_NAME: "new_message", WHATSAPP_TEMPLATE_LANGUAGE: "en" }),
 };
 const root = path.dirname(DIR);
 const bin = (p) => path.join(root, "node_modules", p);

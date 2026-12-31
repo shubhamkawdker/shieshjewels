@@ -43,6 +43,10 @@ async function graph(path: string, body?: object, method?: string) {
     signal: AbortSignal.timeout(15000),
   });
   const json = await res.json().catch(() => ({}));
+  // Meta gives this code both for a template still in review and for a wrong template name or language.
+  if (json?.error?.code === 132001) {
+    throw new Error("Meta has not approved our first-contact message template yet, so we can only write to people who messaged us in the last 24 hours. Ask them to send us a \"Hi\" first");
+  }
   if (!res.ok) throw new Error(json?.error?.message || `WhatsApp API error ${res.status}`);
   return json;
 }

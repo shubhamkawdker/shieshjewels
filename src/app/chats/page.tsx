@@ -300,7 +300,7 @@ function ChatsInner() {
         <aside className="side">
           <div className="side-head stack">
             <div className="row">
-              <h2 className="grow">Leads <span className="badge">{list.length}</span></h2>
+              <h2 style={{ flexBasis: "100%" }}>Leads <span className="badge">{list.length}</span></h2>
               <button className="ghost small" onClick={() => setShowMessage(true)}>+ New message</button>
               <button className="ghost small" onClick={() => setShowNew(true)}>+ New conversation</button>
               <button className="small" disabled={busy} onClick={() => run(() => call("/api/conversations/sync", {}))}>
