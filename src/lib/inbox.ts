@@ -1,13 +1,29 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { inviteCodeIn, isSharedChat, SHARED_PREFIX } from "./shared";
-import { addParticipants, createGroup, deleteGroup, sendChoice, sendGroupText, sendText } from "./whatsapp";
+import { addParticipants, createGroup, deleteGroup, sendChoice, sendGroupText, sendTemplate, sendText, templateName } from "./whatsapp";
 
 /** Participant limit is 8 and we assume the business number takes one of them. */
 export const CUSTOMERS_PER_GROUP = 7;
 export const MAX_TEXT = 4096;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** WhatsApp only accepts free text for 24 hours after the person last wrote to us. */
+async function canSendFreely(waId: string) {
+  const recent = await db.message.findFirst({
+    where: { senderWaId: waId, direction: "IN", createdAt: { gt: new Date(Date.now() - REPLY_WINDOW_MS) } },
+    select: { id: true },
+  });
+  return Boolean(recent);
+}
+
+/** Sends our own message to one person: as plain text if WhatsApp allows it now, otherwise inside the approved template. */
+async function sendToPerson(waId: string, text: string) {
+  return templateName() && !(await canSendFreely(waId)) ? sendTemplate(waId, text) : sendText(waId, text);
+}
 
 /** `phoneNumbers`, if given, are invited into this group directly instead of waiting for the invite link. */
 export async function addGroup(conversationId: number, phoneNumbers: string[] = []) {
@@ -73,14 +89,15 @@ export async function welcomeToSharedChat(groupId: number, waIds: string[]) {
 /**
  * Sends one stored message to a shared chat's members 1:1, recording the result for each person.
  * Someone in several shared chats sees them all in one WhatsApp chat, so theirs starts with the chat's name.
+ * Pass `sendText` for messages the members cause themselves, so a busy chat never sends paid templates.
  */
-async function deliverToMembers(messageId: number, groupId: number, text: string, filter: Prisma.ParticipantWhereInput = {}) {
+async function deliverToMembers(messageId: number, groupId: number, text: string, filter: Prisma.ParticipantWhereInput = {}, send = sendToPerson) {
   const group = await db.waGroup.findUniqueOrThrow({ where: { id: groupId } });
   const members = await db.participant.findMany({ where: { AND: [{ groupId, leftAt: null }, filter] } });
   await Promise.all(members.map(async (p) => {
     try {
       const several = (await sharedChatsOf(p.waId)).length > 1;
-      const waMessageId = await sendText(p.waId, (several ? `*${group.name}*\n${text}` : text).slice(0, MAX_TEXT));
+      const waMessageId = await send(p.waId, (several ? `*${group.name}*\n${text}` : text).slice(0, MAX_TEXT));
       await db.delivery.create({ data: { messageId, groupId, waMessageId, status: "sent" } });
     } catch (e) {
       await db.delivery.create({ data: { messageId, groupId, status: "failed", error: `${p.name || p.waId}: ${errorText(e)}` } });
@@ -176,13 +193,13 @@ async function joinByInvite(waId: string, name: string, m: any, code: string) {
   }
   await db.participant.create({ data: { groupId: group.id, waId, name } });
   await db.conversation.update({ where: { id: group.conversationId }, data: { updatedAt: new Date() } });
-  await deliverToMembers(message.id, group.id, `${name} joined "${group.name}" with the invite link.`, { waId: { not: waId } });
+  await deliverToMembers(message.id, group.id, `${name} joined "${group.name}" with the invite link.`, { waId: { not: waId } }, sendText);
   await welcomeToSharedChat(group.id, [waId]);
   return true;
 }
 
 const shareInChat = (messageId: number, groupId: number, waId: string, name: string, body: string) =>
-  deliverToMembers(messageId, groupId, `${name}: ${body}`, { waId: { not: waId } });
+  deliverToMembers(messageId, groupId, `${name}: ${body}`, { waId: { not: waId } }, sendText);
 
 /** Dissolves the group on WhatsApp (if it ever got there) and removes it from this app. */
 export async function removeGroup(groupId: number) {
@@ -237,7 +254,7 @@ export async function sendFromApp(conversationId: number, user: { id: number; na
 
   if (conversation.customerWaId) {
     try {
-      const waMessageId = await sendText(conversation.customerWaId, body);
+      const waMessageId = await sendToPerson(conversation.customerWaId, body);
       await db.delivery.create({ data: { messageId: message.id, waMessageId, status: "sent" } });
     } catch (e) {
       await db.delivery.create({ data: { messageId: message.id, status: "failed", error: errorText(e) } });

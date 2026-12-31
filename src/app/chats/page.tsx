@@ -6,7 +6,7 @@ import { isSharedChat } from "@/lib/shared";
 import { Avatar, clock, day, money, STATUSES, STATUS_LABEL } from "../ui";
 import { AppShell } from "../shell";
 
-function NewConversation({ user, shared, onClose, onCreated }: { user: any; shared: boolean; onClose: () => void; onCreated: (id: number) => void }) {
+function NewConversation({ user, shared, canWriteFirst, onClose, onCreated }: { user: any; shared: boolean; canWriteFirst: boolean; onClose: () => void; onCreated: (id: number) => void }) {
   const [title, setTitle] = useState("");
   const [customerCompany, setCustomerCompany] = useState("");
   const [people, setPeople] = useState("1");
@@ -77,7 +77,7 @@ function NewConversation({ user, shared, onClose, onCreated }: { user: any; shar
             />
             <span className="muted" style={{ fontSize: 12 }}>
               {shared
-                ? "Shared chat: each person must agree to it, and must have messaged our number in the last 24 hours. You can add more people later. More than 7 are split across several chats."
+                ? `Shared chat: each person must agree to it${canWriteFirst ? "" : ", and must have messaged our number in the last 24 hours"}. You can add more people later. More than 7 are split across several chats.`
                 : "More than 7 people are split across several WhatsApp groups automatically. Anyone not listed here can join later with the invite link."}
             </span>
           </div>
@@ -85,6 +85,59 @@ function NewConversation({ user, shared, onClose, onCreated }: { user: any; shar
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="secondary" onClick={onClose}>Cancel</button>
           <button type="submit" disabled={busy}>{busy ? "Creating…" : "Create"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function NewMessage({ canWriteFirst, onClose, onCreated }: { canWriteFirst: boolean; onClose: () => void; onCreated: (id: number) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      onCreated((await call("/api/conversations", Object.fromEntries(new FormData(e.currentTarget)))).id);
+    } catch (err: any) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="card stack modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>New message</h2>
+        {error && <div className="alert">{error}</div>}
+        <div className="formgrid">
+          <div className="formgroup full">
+            <label htmlFor="nm-phone">Phone number</label>
+            <input id="nm-phone" name="phone" type="tel" required placeholder="e.g. 919800000001" />
+          </div>
+          <div className="formgroup">
+            <label htmlFor="nm-name">Name (optional)</label>
+            <input id="nm-name" name="name" maxLength={128} />
+          </div>
+          <div className="formgroup">
+            <label htmlFor="nm-company">Company (optional)</label>
+            <input id="nm-company" name="customerCompany" maxLength={128} />
+          </div>
+          <div className="formgroup full">
+            <label htmlFor="nm-body">Message</label>
+            <textarea id="nm-body" name="body" rows={3} required />
+            <span className="muted" style={{ fontSize: 12 }}>
+              {canWriteFirst
+                ? "If they haven't written to us in the last 24 hours, this goes out inside our approved WhatsApp template, which Meta charges for. Only write to people who agreed to hear from us."
+                : "This person must have messaged our number in the last 24 hours, or WhatsApp will not deliver it."}
+            </span>
+          </div>
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={busy}>{busy ? "Sending…" : "Send"}</button>
         </div>
       </form>
     </div>
@@ -144,6 +197,7 @@ function ChatsInner() {
   const openLeadId = useSearchParams().get("id");
   const [user, setUser] = useState<any>(null);
   const [groupsShared, setGroupsShared] = useState(false);
+  const [canWriteFirst, setCanWriteFirst] = useState(false);
   const [list, setList] = useState<any[]>([]);
   const [openId, setOpenId] = useState<number | null>(openLeadId ? Number(openLeadId) : null);
   const [chat, setChat] = useState<any>(null);
@@ -154,6 +208,7 @@ function ChatsInner() {
   const [phone, setPhone] = useState("");
   const [draft, setDraft] = useState("");
   const [showNew, setShowNew] = useState(false);
+  const [showMessage, setShowMessage] = useState(false);
   const [team, setTeam] = useState<any[]>([]);
   const openRef = useRef<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -163,6 +218,7 @@ function ChatsInner() {
     const data = await call("/api/conversations");
     setUser(data.user);
     setGroupsShared(data.groupsShared);
+    setCanWriteFirst(data.canWriteFirst);
     setList(data.conversations);
     const id = openRef.current;
     if (!id) return;
@@ -216,10 +272,22 @@ function ChatsInner() {
 
   return (
     <AppShell active="chats" user={user} title="Communication Inbox" flush>
+      {showMessage && (
+        <NewMessage
+          canWriteFirst={canWriteFirst}
+          onClose={() => setShowMessage(false)}
+          onCreated={async (id) => {
+            setShowMessage(false);
+            await refresh();
+            open(id);
+          }}
+        />
+      )}
       {showNew && (
         <NewConversation
           user={user}
           shared={groupsShared}
+          canWriteFirst={canWriteFirst}
           onClose={() => setShowNew(false)}
           onCreated={async (id) => {
             setShowNew(false);
@@ -233,6 +301,7 @@ function ChatsInner() {
           <div className="side-head stack">
             <div className="row">
               <h2 className="grow">Leads <span className="badge">{list.length}</span></h2>
+              <button className="ghost small" onClick={() => setShowMessage(true)}>+ New message</button>
               <button className="ghost small" onClick={() => setShowNew(true)}>+ New conversation</button>
               <button className="small" disabled={busy} onClick={() => run(() => call("/api/conversations/sync", {}))}>
                 {busy ? "Syncing…" : "Sync from WhatsApp"}

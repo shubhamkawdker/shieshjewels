@@ -1,8 +1,8 @@
-import { api, HttpError, requireUser, visibleTo } from "@/lib/access";
+import { api, HttpError, requireUser, visibleTo, type SessionUser } from "@/lib/access";
 import { db } from "@/lib/db";
-import { addGroup, CUSTOMERS_PER_GROUP } from "@/lib/inbox";
+import { addGroup, CUSTOMERS_PER_GROUP, MAX_TEXT, sendFromApp } from "@/lib/inbox";
 import { isRealConversation } from "@/lib/leads";
-import { groupsShared, normalizeWaId, phoneProblem } from "@/lib/whatsapp";
+import { groupsShared, normalizeWaId, phoneProblem, templateName } from "@/lib/whatsapp";
 
 export const GET = () =>
   api(async () => {
@@ -22,13 +22,34 @@ export const GET = () =>
       messageCount: _count.messages,
       lastMessage: messages[0] ?? null,
     }));
-    return { user, conversations, groupsShared: groupsShared() };
+    return { user, conversations, groupsShared: groupsShared(), canWriteFirst: Boolean(templateName()) };
   });
+
+/** Writes to one phone number, creating its 1:1 lead if there is none yet. */
+async function writeToNumber(user: SessionUser, input: any) {
+  const waId = normalizeWaId(String(input.phone ?? ""));
+  const problem = phoneProblem(waId);
+  if (problem) throw new HttpError(400, problem);
+  const name = String(input.name ?? "").trim();
+  const customerCompany = String(input.customerCompany ?? "").trim();
+  const body = String(input.body ?? "").trim();
+  if (name.length > 128 || customerCompany.length > 128) throw new HttpError(400, "Name and company can have up to 128 characters");
+  if (!body || body.length > MAX_TEXT) throw new HttpError(400, `Message must be 1 to ${MAX_TEXT} characters`);
+  const conversation = await db.conversation.upsert({
+    where: { customerWaId: waId },
+    update: {},
+    create: { title: name || waId, customerCompany, ownerId: user.id, customerWaId: waId },
+  });
+  if (user.role !== "ADMIN" && conversation.ownerId !== user.id) throw new HttpError(409, "You can't write to this number. Please ask an admin");
+  await sendFromApp(conversation.id, user, body);
+  return conversation;
+}
 
 export const POST = (req: Request) =>
   api(async () => {
     const user = await requireUser();
     const input = await req.json();
+    if (input.phone !== undefined) return writeToNumber(user, input);
     const title = String(input.title ?? "").trim();
     const customerCompany = String(input.customerCompany ?? "").trim();
     const people = Number(input.people);

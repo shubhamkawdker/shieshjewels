@@ -152,6 +152,34 @@ export async function requestAppSync(syncType: "smb_app_state_sync" | "history")
   await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/smb_app_data`, { messaging_product: "whatsapp", sync_type: syncType });
 }
 
+/** The approved template used to write to someone who has not messaged us in the last 24 hours, or null if none is set up. */
+export const templateName = () => process.env.WHATSAPP_TEMPLATE_NAME || null;
+
+export const MAX_TEMPLATE_TEXT = 900;
+
+/** Sends text inside the approved template, whose body must have exactly one variable, {{1}}. Meta charges for these. */
+export async function sendTemplate(waId: string, text: string): Promise<string> {
+  // WhatsApp rejects line breaks, tabs and long runs of spaces inside a template variable.
+  const value = text.replace(/\s+/g, " ").trim();
+  if (value.length > MAX_TEMPLATE_TEXT) {
+    throw new Error(`The first message to someone who has not written in the last 24 hours can have at most ${MAX_TEMPLATE_TEXT} characters`);
+  }
+  if (!isLive()) return `wamid.TEST-${randomUUID()}`;
+  const res = await graph(`${env("WHATSAPP_PHONE_NUMBER_ID")}/messages`, {
+    messaging_product: "whatsapp",
+    to: waId,
+    type: "template",
+    template: {
+      name: env("WHATSAPP_TEMPLATE_NAME"),
+      language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en" },
+      components: [{ type: "body", parameters: [{ type: "text", text: value }] }],
+    },
+  });
+  const id = res.messages?.[0]?.id;
+  if (!id) throw new Error("WhatsApp did not return a message id");
+  return id;
+}
+
 /** Sends a text message directly to a customer's phone number (a 1:1 chat, not a group). */
 export async function sendText(waId: string, text: string): Promise<string> {
   if (!isLive()) return `wamid.TEST-${randomUUID()}`;

@@ -12,8 +12,10 @@
     "COOKIE_SECURE": "true",
     "WHATSAPP_MODE": "live",
     "WHATSAPP_GROUPS_MODE": "shared",
-    "WHATSAPP_PHONE_NUMBER_ID": "1509841675552331",
-    "DATABASE_SCHEMA": "demo"
+    "WHATSAPP_PHONE_NUMBER_ID": "1564449356750314",
+    "WHATSAPP_TEMPLATE_NAME": "new_message",
+    "WHATSAPP_TEMPLATE_LANGUAGE": "en",
+    "DATABASE_SCHEMA": "galaxy"
   },
   "observability": {
     "enabled": true
