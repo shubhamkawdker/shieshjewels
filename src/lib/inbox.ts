@@ -88,7 +88,7 @@ export async function welcomeToSharedChat(groupId: number, waIds: string[]) {
 
 /**
  * Sends one stored message to a shared chat's members 1:1, recording the result for each person.
- * Someone in several shared chats sees them all in one WhatsApp chat, so theirs starts with the chat's name.
+ * On the phone these all arrive in the 1:1 chat with our number, so each starts with the shared chat's name.
  * Pass `sendText` for messages the members cause themselves, so a busy chat never sends paid templates.
  */
 async function deliverToMembers(messageId: number, groupId: number, text: string, filter: Prisma.ParticipantWhereInput = {}, send = sendToPerson) {
@@ -96,8 +96,7 @@ async function deliverToMembers(messageId: number, groupId: number, text: string
   const members = await db.participant.findMany({ where: { AND: [{ groupId, leftAt: null }, filter] } });
   await Promise.all(members.map(async (p) => {
     try {
-      const several = (await sharedChatsOf(p.waId)).length > 1;
-      const waMessageId = await send(p.waId, (several ? `*${group.name}*\n${text}` : text).slice(0, MAX_TEXT));
+      const waMessageId = await send(p.waId, `*${group.name}*\n${text}`.slice(0, MAX_TEXT));
       await db.delivery.create({ data: { messageId, groupId, waMessageId, status: "sent" } });
     } catch (e) {
       await db.delivery.create({ data: { messageId, groupId, status: "failed", error: `${p.name || p.waId}: ${errorText(e)}` } });
